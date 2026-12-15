@@ -51,8 +51,10 @@ ALGOS.tsp = (() => {
     let view = { mx: 'C', M: copy(C), title: 'Cost matrix C', rowMins: null, colMins: null, rows: [], cols: [], fresh: [] };
 
     const live = () => nodes.filter(x => x.status === 'alive').sort((a, b) => a.B - b.B || a.k - b.k);
-    // a node is named by its k (the k-th node made is Vk); cities only name matrix rows and columns
-    const name = x => `V${x.k} (k=${x.k})`;
+    // a node is named by the city it ends at, with its k beside it: (V2, k=4)
+    // V3<sub>2</sub> = the 2nd node that ends at city V3; the subscript tells same-city nodes apart
+    const VN = x => x.k === 0 ? 'V0' : `V${x.city}<sub class="occ">${x.occ}</sub>`; // the root is the only V0
+    const name = x => `${VN(x)} (k=${x.k})`;
 
     const asked = new Set();
     const ask = (key, q, a) => { if (asked.has(key)) return null; asked.add(key); return [q, a]; };
@@ -128,7 +130,7 @@ ALGOS.tsp = (() => {
       ask('rows', 'Why reduce the matrix?', 'Every tour leaves each city once. A row minimum is the cheapest way to leave that city, so the row total is a cost every tour has to pay.'), 0);
     const c1 = stepwise(r1.M, 'col', 3, '', r1.mins,
       ask('cols', 'Why reduce columns after rows?', 'Every tour also enters each city once. Column minimums add the cheapest way in that the rows did not already cover.'), 0);
-    const root = { k: 0, city: 0, parent: null, path: [0], B: r1.sum + c1.sum, R: c1.M, status: 'alive', depth: 0, cost: 0, r: r1.sum + c1.sum };
+    const root = { k: 0, city: 0, occ: 1, parent: null, path: [0], B: r1.sum + c1.sum, R: c1.M, status: 'alive', depth: 0, cost: 0, r: r1.sum + c1.sum };
     work[0] = { M: c1.M, rowMins: r1.mins, colMins: c1.mins, fresh: [], cost: 0, Bp: 0, rows: r1.sum, cols: c1.sum, stages: [
       { c: 'ink', title: 'Base C', v: { M: copy(C) }, note: 'Given. Diagonal = ∞.' },
       { c: 'blue', title: 'Reduce rows', v: { M: copy(C), rowMins: r1.mins }, note: `Row mins: ${minsText(r1.mins, r1.sum)}` },
@@ -150,11 +152,11 @@ ALGOS.tsp = (() => {
       snap(5, `${live().length} live node${live().length > 1 ? 's' : ''} left. Choose the one with the lowest bound.`, `${live().length} live`);
       const node = live()[0];
       // why-list text: one short line for why it was picked, one for what happened (shown as two lines)
-      const others = live().filter(x => x !== node).map(x => `V${x.k} = ${x.B}`).join(', ');
+      const others = live().filter(x => x !== node).map(x => `${VN(x)} (k=${x.k}) = ${x.B}`).join(', ');
       const tie = live().filter(x => x.B === node.B).length > 1 ? ', tie → smaller k' : '';
       const picked = `<span class="w-why"><b>Picked:</b> lowest B = ${node.B}${others ? ` (others: ${others})` : ' (only live node)'}${tie}</span>`;
       cur = node.k; focus = null;
-      view = { mx: node.k, M: node.R, title: `R(${name(node)})`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [] };
+      view = { mx: node.k, M: node.R, title: `R${VN(node)} (k=${node.k})`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [] };
       vars = { node: name(node), B: node.B, best: show(best) };
       snap(6, `${name(node)} has the lowest bound, B = ${node.B}. Path so far: ${node.path.map(V).join(' → ')}.`, name(node), false,
         ask('pick', 'Which node do I explore next?', 'Least cost: the live node with the lowest bound. Ties go to the smaller k.'));
@@ -187,20 +189,20 @@ ALGOS.tsp = (() => {
       const i = node.city;
       for (let j = 0; j < n; j++) {
         if (node.path.includes(j)) continue;
-        const child = { k: k++, city: j, parent: node.k, path: [...node.path, j], B: null, R: null, status: 'new', depth: node.depth + 1 };
+        const child = { k: k++, city: j, occ: nodes.filter(t => t.city === j).length + 1, parent: node.k, path: [...node.path, j], B: null, R: null, status: 'new', depth: node.depth + 1 };
         nodes.push(child);
         focus = child.k;
         vars = { node: name(node), child: name(child), 'B(parent)': node.B };
-        view = { mx: node.k, M: node.R, title: `R(${name(node)})`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [] };
+        view = { mx: node.k, M: node.R, title: `R${VN(node)} (k=${node.k})`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [] };
         snap(9, `Try going ${V(i)} → ${V(j)}. This child is ${name(child)}.`, name(child), false,
-          ask('k', 'What is k?', 'k is the order nodes are created: root k=0, then 1, 2, 3 and so on. The exam names nodes this way, like B(V2, k=2).'));
+          ask('k', 'What is k?', 'k is the order nodes are created: root k=0, then 1, 2, 3 and so on. A node is written with its city and k, like B(V2, k=2).'));
         // cost is read from the parent at the Bound step; the copy never changes the parent
         const cost = node.R[i][j];
-        view = { mx: child.k, M: copy(node.R), title: `Copy R(${name(node)}) into ${name(child)}`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [], copyFrom: { k: node.k, M: node.R }, stage: 'copy' };
-        snap(10, `Copy every value of R(${name(node)}) into a new matrix for ${name(child)}.`, 'copy', false,
+        view = { mx: child.k, M: copy(node.R), title: `Copy R${VN(node)} (k=${node.k}) into ${name(child)}`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [], copyFrom: { k: node.k, M: node.R }, stage: 'copy' };
+        snap(10, `Copy every value of R${VN(node)} (k=${node.k}) into a new matrix for ${name(child)}.`, 'copy', false,
           ask('copy', 'Why start from the parent?', "The child continues the parent's path, so it starts from the parent's reduced matrix, never from C."));
-        view = { mx: child.k, M: copy(node.R), title: `Now in Matrix V${child.k}, R(${name(child)})`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [], stage: 'copy', entered: node.k };
-        snap(10, `You're now in Matrix V${child.k}, the child of V${node.k}. It only matches the parent because you just copied it. Next, set ∞.`, `in V${child.k}`, false);
+        view = { mx: child.k, M: copy(node.R), title: `Now in Matrix ${VN(child)} (k=${child.k})`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [], stage: 'copy', entered: node.k };
+        snap(10, `You're now in Matrix ${VN(child)} (k=${child.k}), the child of ${VN(node)} (k=${node.k}). It only matches the parent because you just copied it. Next, set ∞.`, `in ${VN(child)} (k=${child.k})`, false);
         const M = copy(node.R), fresh = [];
         for (let c = 0; c < n; c++) { if (M[i][c] !== INF) fresh.push([i, c]); M[i][c] = INF; }
         for (let r = 0; r < n; r++) { if (M[r][j] !== INF) fresh.push([r, j]); M[r][j] = INF; }
@@ -217,22 +219,22 @@ ALGOS.tsp = (() => {
         const R = rr.sum + cc.sum, Bval = cost + node.B + R;
         child.R = cc.M; child.cost = cost; child.r = R;
         work[child.k] = { M: cc.M, rowMins: rr.mins, colMins: cc.mins, fresh, band: [i, j], cost, Bp: node.B, rows: rr.sum, cols: cc.sum, stages: [
-          { c: 'pink', title: `Parent: Matrix V${node.k} k=${node.k}`, v: { M: node.R, pick: [i, j] }, note: `cost = R[${V(i)}][${V(j)}] = ${show(cost)}<span class="wd-bp">B(parent) = B(${name(node)}) = ${node.B}</span>` },
+          { c: 'pink', title: `Parent: Matrix ${VN(node)} k=${node.k}`, v: { M: node.R, pick: [i, j] }, note: `cost = R[${V(i)}][${V(j)}] = ${show(cost)}<span class="wd-bp">B(parent) = B${VN(node)} (k=${node.k}) = ${node.B}</span>` },
           { c: 'ink', title: 'Set ∞', v: { M, fresh, rows: [i], cols: [j] }, note: `Row ${V(i)}, column ${V(j)}, [${V(j)}][V0] = ∞` },
           { c: 'blue', title: 'Reduce rows', v: { M, rowMins: rr.mins }, note: `Row mins: ${minsText(rr.mins, rr.sum)}` },
           { c: 'green', title: 'Reduce columns', v: { M: rr.M, colMins: cc.mins }, note: `Column mins: ${minsText(cc.mins, cc.sum)}` },
-          { c: 'purple', title: `Matrix V${child.k} k=${child.k}`, v: { M: cc.M }, note: `B = ${node.B} + ${show(cost)} + (${rr.sum} + ${cc.sum}) = ${Bval}` },
+          { c: 'purple', title: `Matrix ${VN(child)} k=${child.k}`, v: { M: cc.M }, note: `B = ${node.B} + ${show(cost)} + (${rr.sum} + ${cc.sum}) = ${Bval}` },
         ] };
         // bring the parent's matrix down to read the cost; it goes into the bound
         vars = { child: name(child), cost: show(cost), 'B(parent)': node.B, R };
         // current matrix on the left, the parent's on the right with the cost cell lit
-        view = { mx: child.k, M: cc.M, title: `Cost from the parent, Matrix V${node.k}`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [], stage: 'cost', peek: node.k, peekPick: [i, j] };
-        snap(14, `Bring down the parent's matrix, Matrix V${node.k}: the cost of ${V(i)} → ${V(j)} sits at row ${V(i)} (parent), column ${V(j)} (current) = ${show(cost)}. It goes into the bound.`, `cost = ${show(cost)}`, false,
+        view = { mx: child.k, M: cc.M, title: `Cost from the parent, Matrix ${VN(node)} (k=${node.k})`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [], stage: 'cost', peek: node.k, peekPick: [i, j] };
+        snap(14, `Bring down the parent's matrix, Matrix ${VN(node)} (k=${node.k}): the cost of ${V(i)} → ${V(j)} sits at row ${V(i)} (parent), column ${V(j)} (current) = ${show(cost)}. It goes into the bound.`, `cost = ${show(cost)}`, false,
           ask('cost', 'Where does the cost come from?', "From the PARENT's reduced matrix at [Vj][Vi] (row = parent, column = current), not from C."));
         vars.B = Bval;
         view = { mx: child.k, M: cc.M, title: `Bound of ${name(child)}`, rowMins: null, colMins: null, rows: [], cols: [], fresh: [], stage: 'bound' };
-        snap(14, `B(${name(child)}) = B(parent) + cost + r = ${node.B} + ${show(cost)} + ${R} = ${Bval}.`, `B = ${Bval}`, true,
-          ask('formula', 'How do I write the bound on the exam?',
+        snap(14, `B${VN(child)} (k=${child.k}) = B(parent) + cost + r = ${node.B} + ${show(cost)} + ${R} = ${Bval}.`, `B = ${Bval}`, true,
+          ask('formula', 'How do I write the bound?',
             '<span class="ask-f">B<sub>i</sub> = B<sub>j</sub> + cost<sub>j→i</sub> + <em class="c-orange">r<sub>i</sub></em></span>'
             + '<span class="ask-l"><b>i</b> = current node, <b>j</b> = parent node</span>'
             + '<span class="ask-l"><b>cost<sub>j→i</sub></b> = parent\'s matrix at [V<sub>j</sub>][V<sub>i</sub>]</span>'

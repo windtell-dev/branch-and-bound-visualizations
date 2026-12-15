@@ -13,15 +13,18 @@ function startPlayer(config) {
     <div class="side-top">
     <div class="seg">
       <button id="tabForm" aria-pressed="false">Formulas</button>
+      <button id="tabCx" aria-pressed="false"${cfg.complexity ? '' : ' hidden'}>Complexity</button>
       <button id="tabSteps" aria-pressed="true">Steps</button>
-      <button id="tabCode" aria-pressed="false">Pseudocode</button>
       <button id="tabList" aria-pressed="false"${cfg.hideList ? ' hidden' : ''}>Iterations</button>
-      <button id="tabViz" aria-pressed="false">Table</button>
+      <button id="tabViz" aria-pressed="false"${cfg.hideTable ? ' hidden' : ''}>${cfg.tableLabel || 'Table'}</button>
+      <button id="tabCode" aria-pressed="false">Pseudocode</button>
       <button id="tabSrc" aria-pressed="false">Code</button>
     </div>
     </div>
+    ${cfg.stepsInPlayer ? `<div class="side-now"><div class="now-text" aria-live="polite"><small id="nowMeta"></small><span id="nowText"></span><p class="next" id="nowNext"></p></div></div>` : ''}
     <div class="pane" id="paneSteps">${cfg.guide}</div>
     <div class="pane" id="paneForm" hidden>${cfg.formulas || ''}</div>
+    <div class="pane" id="paneCx" hidden>${cfg.complexity || ''}</div>
     <div class="pane pane-trace" id="paneCode" hidden>
       <div class="code listing" id="code"></div>
       <div class="src-view" id="srcView" hidden>
@@ -42,7 +45,7 @@ function startPlayer(config) {
       <div class="overview" id="overview"></div>
     </div>`;
   const shell = document.createElement('div');
-  shell.className = cfg.right ? 'app has-right' : 'app';
+  shell.className = (cfg.right ? 'app has-right' : 'app') + (cfg.stepsInPlayer ? ' sip' : '');
   shell.innerHTML = `
   <main class="main">
     <div class="head">
@@ -57,7 +60,7 @@ function startPlayer(config) {
     ${cfg.problem ? `<section class="card problem${cfg.right ? ' compact' : ''}" id="problem"></section>` : ''}
     <section class="card now">
       <div class="now-body">
-        <div class="now-text" aria-live="polite"><small id="nowMeta"></small><span id="nowText"></span><p class="next" id="nowNext"></p></div>
+        ${cfg.stepsInPlayer ? '<div class="now-steps" id="nowSteps"></div>' : `<div class="now-text" aria-live="polite"><small id="nowMeta"></small><span id="nowText"></span><p class="next" id="nowNext"></p></div>`}
         ${cfg.right ? ASK : ''}
       </div>
       <div class="controls">
@@ -127,6 +130,7 @@ function startPlayer(config) {
   $('tabCode').onclick = () => setView('code');
   $('tabSrc').onclick = () => setView('src');
   $('tabForm').onclick = () => setView('form');
+  $('tabCx').onclick = () => setView('cx');
   $('tabViz').onclick = () => setView('viz');
   $('tabList').onclick = () => setView('list');
   if (cfg.formulas) setView('form'); // Formulas is the first sub-tab, so it opens first
@@ -167,7 +171,7 @@ function render() {
   $('back').disabled = at === 0;
   $('next').disabled = at === run.steps.length - 1;
   $('nowMeta').innerHTML = metaOf(s);
-  $('nowText').textContent = s.text;
+  $('nowText').innerHTML = s.text; // step text is ours and may hold <sub>
   const nx = run.steps[at + 1];
   $('nowNext').innerHTML = nx ? `<b>Next:</b> ${nx.text}` : '<b>Next:</b> nothing. That was the last step.';
   $('ask').hidden = !s.ask;
@@ -197,6 +201,7 @@ function render() {
 // Every step's text goes through a hidden copy first, so Back / Next never move.
 function fitNow() {
   const body = document.querySelector('.now-body');
+  if (body && !body.querySelector('.now-text')) return; // stepsInPlayer: the card holds the Steps box, which has a fixed height
   if (!body || !run || !body.clientWidth) return; // hidden (Your own before Begin): measure once it shows
   fitNow.key = run.id + ':' + innerWidth;
   body.style.height = '';
@@ -209,7 +214,7 @@ function fitNow() {
   let h = 0;
   run.steps.forEach((s, i) => {
     meta.innerHTML = metaOf(s);
-    text.textContent = s.text;
+    text.innerHTML = s.text;
     const nx = run.steps[i + 1];
     next.innerHTML = nx ? `<b>Next:</b> ${nx.text}` : '<b>Next:</b> nothing. That was the last step.';
     if (ask) { ask.hidden = !s.ask; if (s.ask) { aq.textContent = s.ask[0]; aa.innerHTML = s.ask[1]; } }
@@ -224,7 +229,7 @@ document.fonts?.ready.then(() => run && fitNow());
 // a card that changes height every step makes Safari jump the page: let it grow within one example, never shrink
 function holdHeight(el) {
   if (!el) return;
-  const key = run && run.id + ':' + innerWidth;
+  const key = run && run.id + ':' + innerWidth + ':' + el.clientWidth; // a new width (window or side panel) lets the card shrink again
   if (el._hold !== key) { el._hold = key; el.style.minHeight = ''; }
   requestAnimationFrame(() => { el.style.minHeight = Math.max(parseFloat(el.style.minHeight) || 0, el.offsetHeight) + 'px'; });
 }
@@ -283,6 +288,8 @@ function setView(v) {
   $('paneSteps').hidden = v !== 'steps';
   $('tabForm').setAttribute('aria-pressed', v === 'form');
   $('paneForm').hidden = v !== 'form';
+  $('tabCx').setAttribute('aria-pressed', v === 'cx');
+  $('paneCx').hidden = v !== 'cx';
   $('tabCode').setAttribute('aria-pressed', v === 'code');
   $('tabSrc').setAttribute('aria-pressed', v === 'src');
   $('tabList').setAttribute('aria-pressed', v === 'list');

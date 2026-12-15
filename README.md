@@ -5,7 +5,7 @@ Step-by-step visualizations of two branch and bound problems: **0/1 Knapsack** a
 ## Pages
 
 - **Home (`index.html`):** a card for each problem, plus a dark and light mode toggle.
-- **0/1 Knapsack (`knapsack.html`):** the full state-space tree (like the exam handout), with B and C for every node, which nodes are explored, kept alive or pruned, and how each item counts toward B and C.
+- **0/1 Knapsack (`knapsack.html`):** the full state-space tree, with B and C for every node, which nodes are explored, kept alive or pruned, and how each item counts toward B and C.
 - **TSP (`tsp.html`):** the cost matrix as it gets reduced, with row mins, column mins, the cost cell and the cells just set to ∞, plus the state-space tree with B for every node.
 
 ## Features

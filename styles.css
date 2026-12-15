@@ -1465,3 +1465,267 @@ h1 { font-size: 42px; }
 .sum-why { flex: 1 1 280px; min-width: 0; max-height: 520px; overflow-y: auto; padding-left: 20px; border-left: 1px solid var(--line); }
 .sum-why .label { margin-bottom: 8px; }
 .sum-why { animation: arrive .4s ease-out 1.1s both; } /* comes in after the answer and buttons */
+/* ∞ rules: node names vs city names, side by side */
+.inf-pop .pop-map { margin: 2px 0 8px; font: 500 13px/1.35 var(--sans); color: var(--muted); }
+.inf-pop .pop-map b { color: var(--text); font-weight: 700; }
+/* level tree in the Bound box: city name with its k beside it, so the box is a little wider */
+.bound-tree .bnode { width: 46px; margin-left: -23px; }
+.bound-tree .bnode b small { font-size: .85em; font-weight: 500; opacity: .8; }
+/* Work: Matrix Reductions header + key stay put while the matrices scroll, same as the state-space tree's */
+.has-right .right-work { padding-top: 0; }
+.right-work > .sec-head { position: sticky; top: 0; z-index: 2; margin: 0 -14px 8px; padding: 12px 14px 8px; background: var(--card); }
+/* the per-city node counter (V3₂): smaller than a normal subscript */
+sub.occ { font-size: .62em; }
+/* longer node names (V2₂ (k=4)): the "You're in" line wraps instead of spilling out, and no box text overflows */
+.mx-id-in { flex-wrap: wrap; white-space: normal; row-gap: 0; }
+.mx-id-in .mx-id-name { white-space: nowrap; }
+.mx-id, .inf-pop { overflow-wrap: anywhere; }
+/* the matrix key always stays on one line; the title takes what's left (and tightens on narrow cards) */
+.mx-card > .sec-head > .legend { flex: none; flex-wrap: nowrap; white-space: nowrap; gap: 4px 12px; }
+.mx-card > .sec-head > .legend li { flex: none; }
+@container (max-width: 1100px) { .mx-card > .sec-head > .legend { gap: 3px 9px; font-size: 10.5px; } }
+@container (max-width: 860px) { .mx-card > .sec-head > .legend { gap: 3px 7px; font-size: 9.5px; } }
+/* knapsack items: a spreadsheet grid (shared 1px lines, header row and item column shaded like Excel's headers) */
+.ks-items { border-collapse: collapse; border-spacing: 0; border: 1px solid var(--line-2); }
+.ks-items th, .ks-items td, .ks-items tr:not(:first-child) > * { padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 0; }
+.ks-items tr:first-child th { padding: 6px 10px; background: var(--raised); color: var(--muted); }
+.ks-items tr:not(:first-child) > th { background: var(--raised); font-weight: 700; }
+.ks-items tr:not(:first-child) > td { background: var(--card); }
+.ks-items tr:not(:first-child) > td:last-child { text-align: left; }
+.ks-items tr.ks-in > td { background: var(--green-dim); }
+.ks-items tr.ks-whole > td { background: var(--date-dim); }
+.ks-items tr.ks-frac > td { background: var(--purple-dim); }
+.ks-items tr.ks-in > *, .ks-items tr.ks-whole > *, .ks-items tr.ks-frac > * { border-color: var(--line-2); }
+/* ---- knapsack: Steps box above the player, iteration text in the side panel, notes-style tree in the work area ---- */
+.now-steps { min-width: 0; }
+.now-steps .mx-id { height: 196px; overflow-y: auto; } /* fixed, so Back / Next never move the player */
+.now-steps .mx-id .mx-chips { margin-top: 8px; }
+.side-now { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.side-now .now-text span { font-size: 19px; }
+.ks-left { grid-area: 1 / 1; min-width: 0; height: var(--box-h); overflow-y: auto; padding: 11px 10px; border: 1px solid var(--line-2); border-radius: 6px; }
+.ks-left > .label { margin: 0 0 10px; font: 700 15px/1.2 var(--sans); letter-spacing: 0; text-transform: none; color: var(--text); }
+.nb-tree { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 11.5px; }
+.nb-more { margin: -6px 0 2px; color: var(--muted); font-weight: 700; line-height: 1; }
+.nb-node { display: flex; flex-direction: column; padding: 5px 7px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--card-2); line-height: 1.3; }
+.nb-node b { font-size: 12px; }
+.nb-node span { font: 500 10.5px var(--mono); color: var(--muted); }
+.nb-node.par { border-color: var(--parent, var(--red)); }
+.nb-node.here { border-color: var(--want); box-shadow: 0 0 0 2px var(--want-dim); }
+.nb-node.pruned { opacity: .55; text-decoration: line-through; }
+.nb-kids { display: flex; justify-content: center; gap: 8px; width: 100%; margin-top: 4px; }
+.nb-kid { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.nb-kid::before { content: ''; width: 1px; height: 14px; background: var(--line-2); }
+.nb-edge { margin: 2px 0 4px; font-size: 10px; line-height: 1.2; color: var(--muted); }
+.nb-edge.in { color: var(--green); } .nb-edge.out { color: var(--red); }
+/* knapsack with the side panel collapsed: a short, wide Steps box in the player (it stays pinned),
+   and a shorter work area, so the player and the whole work row fit on one screen */
+.app.sip.collapsed .now-body .ask { max-height: 104px; overflow-y: auto; }
+.app.sip.collapsed .mx-wrap { --box-h: 300px; min-height: 0; }
+.app.sip.collapsed .card.now { gap: 8px; }
+/* knapsack player: the STEPS label sits in its own space above the box (not on the card's edge),
+   the Common question box lines up with the Steps box, and the status chip sits top-right */
+.now-steps .mx-id { position: relative; margin-top: 22px; }
+.now-steps .mx-id::before { left: -1px; bottom: calc(100% + 6px); }
+.app.sip .now-body .ask { margin-top: 22px; }
+.app.sip.collapsed .now-body .ask { max-height: 116px; }
+/* narrow window: the title block no longer stretches to 300px tall (its flex-basis turned into a height in the column layout) */
+@media (max-width: 960px) { .head-l { flex: none; } }
+/* where the STEPS label is hidden, drop the space it sat in */
+@container (max-width: 640px) { .now-steps .mx-id, .app.sip .now-body .ask { margin-top: 0; } }
+/* knapsack player: the Steps box takes the whole width; when a Common question shows up, it shares the row with it */
+.app.sip .now-body:has(> .ask[hidden]) { grid-template-columns: minmax(0, 1fr); }
+/* the player card is the steps, so no floating STEPS label and no empty strip above the box */
+.now-steps .mx-id::before { content: none !important; }
+.now-steps .mx-id, .app.sip .now-body .ask { margin-top: 0; }
+/* knapsack player Steps box: one small "where you are" line, then the step as a big readable sentence */
+.now-steps .mx-id { display: flex; flex-direction: column; gap: 8px; height: 172px; padding: 12px 16px; }
+.app.sip.collapsed .now-steps .mx-id { height: 150px; }
+.now-steps .mx-id-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.now-steps .mx-id-top > * { margin: 0; }
+.now-steps .mx-id-top .mx-id-step { font-size: 15px; }
+.now-steps .mx-id-top .mx-id-name { font-size: 17px; }
+.now-steps .mx-id-top .mx-chips { margin: 0 0 0 auto; }
+.now-steps .mx-id-now { margin: 0; font: 400 21px/1.3 var(--serif); letter-spacing: -.01em; color: var(--text); }
+.now-steps .mx-id-role { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.now-steps .mx-id-next { margin: auto 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.now-steps .mx-id-next b { margin-right: 6px; font: 600 10px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--text); }
+.app.sip.collapsed .now-body .ask { max-height: 150px; }
+/* knapsack Branch step: parent → child edge, then the move in plain words */
+.ks-edge { display: flex; align-items: center; gap: 10px; margin: 10px 0 12px; }
+.ks-edge-n { padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 8px; font: 600 14px var(--sans); white-space: nowrap; }
+.ks-edge-n.on { border-color: var(--pink, #e9a6c8); color: var(--pink, #e9a6c8); }
+.ks-edge-a { flex: 1; position: relative; text-align: center; font: 600 13px var(--mono, monospace); padding-bottom: 8px; }
+.ks-edge-a i { position: absolute; left: 0; right: 6px; bottom: 0; border-top: 2px solid currentColor; }
+.ks-edge-a i::after { content: ''; position: absolute; right: -7px; top: -6px; border: 5px solid transparent; border-left: 8px solid currentColor; }
+.ks-say { margin: 0 0 10px; font-size: 16px; line-height: 1.5; color: var(--text); }
+.bbtree.ks svg text.e-in { fill: var(--green, #8fd19e); } .bbtree.ks svg text.e-out { fill: var(--red, #ef8f8f); }
+/* knapsack, wide screens: the three columns grow with the card instead of sitting in a narrow centered strip */
+@container (min-width: 1100px) {
+  .app.sip .mx-wrap { grid-template-columns: minmax(200px, 1fr) minmax(380px, 1.5fr) minmax(260px, 1.25fr); justify-content: stretch; gap: 28px; --box-h: 440px; }
+  .app.sip .ks-left { padding: 14px 16px; }
+  .app.sip .ks-left > .label { font-size: 17px; }
+  .app.sip .nb-tree { font-size: 13px; }
+  .app.sip .nb-node { padding: 8px 14px; }
+  .app.sip .nb-node b { font-size: 15px; }
+  .app.sip .nb-node span { font-size: 12.5px; }
+  .app.sip .ks-items th, .app.sip .ks-items td { font-size: 16px; padding: 10px 12px; }
+  .app.sip .mx-wrap .inf-pop.show { padding: 18px 22px; font-size: 16px; }
+  .app.sip .mx-wrap .inf-pop .pop-big { font-size: 28px; }
+  .app.sip .mx-wrap .pop-sub.sum li { font-size: 16px; }
+  .app.sip .mx-b { height: 78px; font-size: 17px; }
+}
+/* knapsack Calculations: use the whole box width and wrap long lines instead of spilling out */
+.app.sip .mx-b { padding-left: 18px !important; padding-right: 18px !important; height: 76px; } /* fixed: two lines fit, nothing moves between steps */
+.app.sip .mx-b .fx-line { white-space: normal; overflow-wrap: anywhere; }
+@container (min-width: 1100px) { .app.sip .mx-b { height: 92px; } }
+/* knapsack: magnifying glass on the State-space tree opens the full tree in a window */
+.zoom-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; margin-left: 10px; vertical-align: middle; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); color: var(--text); cursor: pointer; }
+.zoom-btn:hover { border-color: var(--text); }
+.zoom-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.tree-dlg { width: min(1400px, 94vw); height: min(880px, 90vh); max-width: none; max-height: none; padding: 0; border: 1px solid var(--line-2); border-radius: 12px; background: var(--card); color: var(--text); }
+.tree-dlg[open] { display: flex; flex-direction: column; }
+.tree-dlg::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(3px); }
+.dlg-head { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.dlg-head .title { margin: 0; flex: 1; }
+.dlg-seg { flex: none; }
+.dlg-x { width: 34px; height: 34px; border: 1px solid var(--line-2); border-radius: 8px; background: none; color: var(--text); font-size: 16px; cursor: pointer; }
+.dlg-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+.dlg-tree { overflow: auto; padding: 20px; }
+.dlg-tree .bnode { cursor: pointer; }
+.dlg-tree .bnode:hover { border-color: var(--text); }
+.dlg-tree .bnode.sel { box-shadow: 0 0 0 3px var(--want, #f2d27a); }
+.dlg-info { overflow-y: auto; padding: 18px 20px; border-left: 1px solid var(--line); }
+.dlg-name { margin: 0; font: 400 30px/1.1 var(--serif); }
+.dlg-path { margin: 4px 0 0; font: 500 13px var(--mono); color: var(--muted); }
+.dlg-status { display: inline-block; margin: 10px 0 0; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 5px; font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; }
+.dlg-why { margin: 10px 0 0; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.dlg-blk { margin-top: 16px; }
+.dlg-blk .label { margin: 0 0 4px; }
+.dlg-blk .pop-sub.sum li span { text-align: right; }
+@media (max-width: 760px) { .dlg-body { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } .dlg-info { border-left: 0; border-top: 1px solid var(--line); max-height: 45%; } }
+/* knapsack Upper bounds step: Bound and Cost side by side */
+.ks-recap { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 14px; }
+.ks-recap > div { padding: 10px 12px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 8px; background: color-mix(in srgb, currentColor 7%, transparent); }
+.ks-recap small { display: block; font: 700 10.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.ks-recap p { margin: 6px 0 2px; font: 500 13.5px var(--mono); color: var(--text); }
+.ks-recap b { display: block; font: 700 22px var(--mono); }
+.ks-recap em { display: block; margin-top: 4px; font: normal 12.5px/1.35 var(--sans); color: var(--muted); }
+.ks-read { margin: 10px 0 0; font-size: 13.5px; line-height: 1.45; text-align: center; color: var(--text); }
+.ks-read span { color: var(--muted); }
+@container (min-width: 1100px) { .app.sip .ks-read { font-size: 15px; } }
+.ks-read-n { display: block; margin-bottom: 3px; font-size: 1.08em; }
+.app.sip #mxUnder { font-size: 26px; line-height: 1.2; } .app.sip #mxUnder small { font-size: .78em; color: var(--muted); }
+.app.sip #mxUnder, .app.sip #mxUnder small { font-weight: 700; }
+/* knapsack: only what changed this step moves. A row that just changed glows once; a new bar piece grows in from the left */
+.ks-items tr.flash > * { animation: ks-flash 1s ease-out; }
+@keyframes ks-flash { 0% { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--text) 18%, transparent); } 100% { box-shadow: inset 0 0 0 999px transparent; } }
+.ks-bar i.grow { transform-origin: left; animation: ks-grow .45s ease-out; }
+@keyframes ks-grow { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .ks-items tr.flash > *, .ks-bar i.grow { animation: none; } }
+/* knapsack Work sums: lines of an addition come in one by one, then the total; a changed total pops once */
+.pop-sub.sum li.sum-in { animation: sum-in .32s ease-out backwards; }
+@keyframes sum-in { from { opacity: 0; transform: translateY(-5px); } }
+.pop-sub.sum li.sum-pop span { display: inline-block; animation: sum-pop .5s ease-out; }
+@keyframes sum-pop { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .pop-sub.sum li.sum-in, .pop-sub.sum li.sum-pop span { animation: none; } }
+/* magnifying glass: pushed to the right end of the title row, with a light fill */
+.right-tree .sec-head .title:has(.zoom-btn) { display: flex; align-items: center; }
+.right-tree .sec-head .zoom-btn { margin-left: auto; background: color-mix(in srgb, var(--text) 10%, var(--card)); border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.right-tree .sec-head .zoom-btn:hover { background: color-mix(in srgb, var(--text) 18%, var(--card)); }
+/* knapsack left box: same outside tag as Work and Calculations */
+.ks-left { position: relative; overflow: visible; }
+.ks-left > .label { display: none; }
+.ks-left::before { content: 'State-space tree'; position: absolute; left: -1px; bottom: calc(100% + 6px); font: normal 800 12px/1.2 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--text); white-space: nowrap; }
+.ks-left > .nb-tree { max-height: 100%; overflow-y: auto; }
+@container (max-width: 640px) { .ks-left::before { content: none; } }
+.nb-empty { margin: 30px 6px 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.mx-wrap .ks-left { margin-top: var(--hd); } @container (max-width: 640px) { .mx-wrap .ks-left { margin-top: 0; } }
+.right-tree .sec-head .title:has(.zoom-btn) { flex: 1 1 100%; width: 100%; box-sizing: border-box; }
+.ks-read { min-height: 3em; } /* room for two lines, so nothing under it moves */
+.fx-say.fx-vs { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-2); font-style: normal; font-family: var(--sans); color: var(--text); }
+.fx-vs em { font-style: normal; font-weight: 700; }
+/* left tree box: a button to switch between this level and the whole tree */
+.ks-left-btn { display: block; margin: 0 0 10px auto; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: 6px; background: color-mix(in srgb, var(--text) 8%, var(--card)); color: var(--text); font: 600 12px var(--sans); cursor: pointer; }
+.ks-left-btn:hover { background: color-mix(in srgb, var(--text) 16%, var(--card)); }
+.ks-left-full { overflow: auto; }
+.ks-left-full .bbtree { margin: 0 auto; }
+.ks-left-btn { margin: 0 auto 10px 0; } .ks-left-btn[hidden] { display: none; }
+/* full tree in the left box: a dashed box marks the level you were on; switching views zooms */
+#leftFull { position: relative; }
+.lvl-box { position: absolute; border: 2px dashed var(--want, #f2d27a); border-radius: 10px; background: color-mix(in srgb, var(--want, #f2d27a) 8%, transparent); pointer-events: none; animation: lvl-in .35s .35s ease-out backwards; }
+@keyframes lvl-in { from { opacity: 0; transform: scale(1.15); } }
+#leftFull.zoom-out { animation: zoom-out .45s ease-out; }
+@keyframes zoom-out { from { transform: scale(2.2); opacity: .2; } }
+#leftTree.zoom-in { animation: zoom-in .4s ease-out; }
+@keyframes zoom-in { from { transform: scale(.45); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #leftFull.zoom-out, #leftTree.zoom-in, .lvl-box { animation: none; } }
+.ks-left-full { overflow: hidden auto; }
+/* full tree: room on every side so edge nodes, rings and the level box aren't cut off */
+.ks-left-full { overflow: visible; padding: 14px 26px 18px; }
+#leftFull { overflow: visible; }
+.lvl-box { border-color: #e8c26a; background: rgba(232, 194, 106, .08); z-index: 0; }
+#leftFull .bnode { z-index: 1; }
+/* new level, new item read: the State-space tree box bounces once */
+/* one gentle bounce: a slow rise, a soft settle, short overall */
+.ks-left.bounce { animation: ks-bounce .55s ease-in-out; }
+@keyframes ks-bounce { 0% { transform: scale(1); } 45% { transform: scale(1.02); border-color: #e8c26a; box-shadow: 0 0 0 3px rgba(232, 194, 106, .2); } 75% { transform: scale(.996); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ks-left.bounce { animation: none; } }
+/* knapsack Trace tab: a stack of rounds */
+.trace { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tr-round { padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; }
+.tr-round.on { border-color: var(--text); }
+.tr-h { margin: 0 0 6px; font-size: 14px; }
+.tr-h span { margin-right: 6px; font: 800 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.tr-row { margin: 3px 0; font-size: 13px; line-height: 1.45; }
+.tr-row > b:first-child { display: inline-block; min-width: 42px; font: 700 10.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.tr-next { color: var(--muted); }
+.tr-kids { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 4px; }
+.tr-kid { padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--card-2); }
+.tr-kid.in { border-top: 3px solid var(--green); } .tr-kid.out { border-top: 3px solid var(--red); }
+.tr-kid.on { box-shadow: 0 0 0 2px var(--pink, #e9a6c8); }
+.tr-kid-h { margin: 0 0 4px; font-weight: 700; font-size: 13.5px; }
+.tr-kid-h small { font-weight: 500; color: var(--muted); }
+.tr-kid ul { list-style: none; margin: 0; padding: 0; font: 500 12px var(--mono); }
+.tr-kid li { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+.tr-kid li b { font-family: var(--sans); color: var(--muted); }
+.tr-kid-s { margin: 5px 0 0; font: 700 10.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tr-kid.st-pruned .tr-kid-s, .tr-kid.st-heavy .tr-kid-s { color: var(--red); }
+.tr-kid.st-solution .tr-kid-s { color: var(--green); }
+/* tree key lives inside the State-space tree box, top right; the Full tree button sits left on the same row */
+.ks-left-top { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; min-height: 26px; }
+.ks-left-top .ks-left-btn { margin: 0; }
+.ks-left-top .legend { margin: 0 0 0 auto; flex-wrap: nowrap; }
+/* tree key: bottom right of the State-space tree box */
+.ks-left { display: flex; flex-direction: column; }
+.ks-left-top:has(.ks-left-btn[hidden]) { display: none; }
+.ks-left-key { margin: auto 0 0 auto; padding-top: 8px; flex-wrap: nowrap; }
+.fx-work { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.fx-work .fx-title { margin: 0 0 10px; }
+.dlg-name small { font: 500 14px var(--mono); color: var(--muted); }
+.dlg-info .bsum { margin: 0; }
+.dlg-info .mx { margin-top: 4px; }
+.dlg-steps { margin-top: 16px; }
+.tree-dlg .dlg-tree .bbtree:not(.ks) { margin: 0 auto; }
+/* Complexity sub-tab: big-O up top, then the recurrence, why not Master Theorem, back-substitution, space, practice */
+.cx-top { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cx-big { padding: 12px 14px; border: 1.5px solid currentColor; border-radius: 8px; background: color-mix(in srgb, currentColor 8%, transparent); }
+.cx-big small { display: block; font: 800 11px var(--sans); letter-spacing: .12em; text-transform: uppercase; }
+.cx-big b { display: block; margin-top: 4px; font: 400 30px/1.1 var(--serif); color: var(--text); }
+.cx-sub { margin: 8px 2px 14px; font-size: 13px; color: var(--muted); }
+.cx .fx { margin-top: 12px; }
+.cx-sub-steps { list-style: none; margin: 6px 0 8px; padding: 0; display: grid; gap: 4px; }
+.cx-sub-steps li { display: grid; grid-template-columns: 70px 1fr; align-items: baseline; gap: 10px; padding: 5px 8px; border-radius: 6px; }
+.cx-sub-steps li span { font: 700 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.cx-sub-steps code { font: 500 13.5px/1.5 var(--mono); color: var(--text); white-space: normal; }
+.cx-sub-steps li.on { background: color-mix(in srgb, var(--green) 14%, transparent); }
+.cx-sub-steps li.on code { font-weight: 700; }
+/* Complexity: same padding as Formulas, everything inside the pane width, compact back-sub lines */
+.cx { padding: 16px 18px 20px; box-sizing: border-box; max-width: 100%; overflow-x: hidden; }
+.cx-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cx-big { min-width: 0; padding: 10px 12px; }
+.cx-big b { font-size: clamp(20px, 6cqi, 28px); white-space: nowrap; }
+.cx .fx { margin-top: 10px; }
+.cx .fx-main { font-size: 15px; }
+.cx-sub-steps li { grid-template-columns: 48px minmax(0, 1fr); gap: 6px; padding: 3px 6px; }
+.cx-sub-steps li span { text-transform: none; font-size: 11.5px; letter-spacing: .02em; }
+.cx-sub-steps code { font-size: 12.5px; line-height: 1.45; }
