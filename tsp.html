@@ -1,0 +1,1030 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Traveling Salesperson (Branch &amp; Bound)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,400&family=Inter:wght@400..700&display=swap" rel="stylesheet">
+<script src="theme.js?v=1797271634"></script>
+<link rel="stylesheet" href="styles.css?v=1797271634">
+</head>
+<body>
+<script src="code.js?v=1797271634"></script>
+<script src="player.js?v=1797271634"></script>
+<script src="algos/tsp.js?v=1797271634"></script>
+<script>
+const { PSEUDO, buildSteps, show } = ALGOS.tsp;
+const V = i => `V${i}`;
+
+// What to do, in the order you'd write it on the exam. "lines" are the pseudocode lines each step covers.
+const RECIPE = [
+  { grp: 'Root' },
+  { c: 'ink', text: 'Start with C. Diagonal = <em class="c-ink">∞</em> (a city can\'t visit itself).', lines: [1] },
+  { c: 'blue', text: 'Reduce each <em class="c-blue">row</em> by its min. Row mins go on the right.', lines: [2] },
+  { c: 'green', text: 'Reduce each <em class="c-green">column</em> by its min. Column mins go on the bottom.', lines: [3] },
+  { c: 'purple', text: '<em class="c-purple">B(V0, k=0)</em> = 0 + 0 + (<em class="c-blue">row mins</em> + <em class="c-green">column mins</em>).', lines: [4] },
+  { grp: 'Every child Vi → Vj' },
+  { c: 'ink', text: 'Pick the live node with the lowest <em class="c-purple">B</em>.', lines: [5, 6] },
+  { c: 'purple', text: 'Lowest <em class="c-purple">B</em> > best tour? Stop. Every city visited? That\'s a tour.', lines: [7, 8, 16] },
+  { c: 'pink', text: 'Copy the parent\'s reduced matrix into the child.', lines: [9, 10] },
+  { c: 'ink', text: 'Set <em class="c-ink">∞</em>: row Vi, column Vj, [Vj][V0].', lines: [11] },
+  { c: 'blue', text: 'Reduce each <em class="c-blue">row</em>.', lines: [12] },
+  { c: 'green', text: 'Reduce each <em class="c-green">column</em>. R = row total + column total.', lines: [13] },
+  { c: 'purple', text: '<em class="c-purple">B<sub>i</sub></em> = B<sub>j</sub> + <em class="c-pink">cost<sub>j→i</sub></em> + <em class="c-orange">r<sub>i</sub></em>, with the cost read from the parent\'s matrix at [Vj][Vi]. Then update the tree.', lines: [14, 15] },
+];
+const RULES = [
+  ['Diagonal → ∞', 'a city can\'t visit itself', [1]],
+  ['Leave Vi → row Vi = ∞', 'you can\'t leave Vi again', [11]],
+  ['Enter Vj → column Vj = ∞', 'nothing else can enter Vj', [11]],
+  ['Current → V0: [Vj][V0] = ∞', 'no going home early', [11]],
+  ['All-∞ row or column → min 0', 'skip it when reducing', [12, 13]],
+  ['∞ − anything = ∞', '∞ cells stay ∞', [2, 3, 12, 13]],
+];
+
+
+// "x" is the diagonal (a city can't visit itself).
+const matrix = text => text.split(';').map(r => r.trim().split(/\s+/).map(v => v === 'x' ? Infinity : +v));
+const EXAMPLES = [
+  ['Example 1', 'x 8 9 7; 8 x 5 11; 6 12 x 7; 9 12 11 x', 'Goes straight down to a tour, then stops.', 2,
+    k => `Use Branch and Bound with the least-cost strategy to solve the TSP for cost matrix C, starting and ending at V₀. Find the bounds <b>B(V₀, k = 0)</b> and <b>B(V₂, k = ${k})</b>.`],
+  ['Example 2', 'x 6 11 2; 12 x 8 6; 7 7 x 8; 12 4 2 x', 'Explores V3 first, then jumps back to the V1 branch.', 3,
+    k => `Cost matrix C below is a 4-city TSP instance. Using least-cost Branch and Bound from V₀, compute the final bounds <b>B(V₀, k = 0)</b> and <b>B(V₃, k = ${k})</b>.`],
+  ['Example 3', 'x 8 2 5; 5 x 7 4; 6 9 x 12; 6 3 4 x', 'Goes back and forth between V2 and V3 (ties at B = 21).', 1,
+    k => `Given cost matrix C, apply Branch and Bound (least-cost) to the Traveling Salesperson Problem starting at V₀. Determine <b>B(V₀, k = 0)</b> and <b>B(V₁, k = ${k})</b>.`],
+].map(([name, m, desc, k, q]) => ({ name, data: matrix(m), asked: [0, k], question: q(k), desc: `4 cities. ${desc}` }));
+// Your own: type a 4-city matrix, Set matrix, Begin, and it runs the same walkthrough.
+const OWN = [0, 1, 2, 3].map(i => [0, 1, 2, 3].map(j => i === j ? Infinity : 0)); // starts as gray 0s; Edit keeps what you typed
+EXAMPLES.push({ name: 'Your own', data: OWN, asked: [0], own: true, desc: 'Type your own 4-city matrix.',
+  question: 'Enter your own 4-city cost matrix C, press <b>Set matrix</b>, then <b>Begin</b>. Least-cost Branch and Bound from V₀ finds <b>B(V₀, k = 0)</b> and the best tour.' });
+// Your own: enter → (the grid flies up into the Problem card) → Start (the work area slides in from the right)
+let ownState = 'go', ownNext = null;
+function ownTable(M, cls) {
+  const t = document.createElement('template');
+  t.innerHTML = mxTable({ M, tight: true }, cls);
+  t.content.querySelectorAll('tr').forEach((tr, i) => [...tr.querySelectorAll('td')].forEach((td, j) => {
+    if (i - 1 !== j && i > 0) td.innerHTML = `<input inputmode="numeric" data-i="${i - 1}" data-j="${j}" value="${M[i - 1][j] || ''}" placeholder="0" aria-label="Cost from V${i - 1} to V${j}">`;
+  }));
+  return t.innerHTML;
+}
+function solveOwn() {
+  const panel = $('ownPanel'), M = OWN.map(r => [...r]);
+  let bad = 0;
+  panel.querySelectorAll('.own input').forEach(inp => {
+    const v = inp.value.trim() || '0', ok = /^\d{1,3}$/.test(v); // left blank = the gray 0
+    inp.classList.toggle('bad', !ok); if (!ok) bad++; else M[+inp.dataset.i][+inp.dataset.j] = +v;
+  });
+  if (bad) { $('ownErr').textContent = 'Every cell needs a whole number from 0 to 999.'; return; }
+  M.forEach((r, i) => { OWN[i] = r; r[i] = Infinity; });
+  const from = panel.querySelector('table').getBoundingClientRect();
+  ownNext = 'ready'; load(EXAMPLES.length - 1);
+  const tb = $('problem').querySelector('.prob-mx table');
+  if (tb && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const to = tb.getBoundingClientRect();
+    tb.animate([{ transformOrigin: 'top left', transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` }, { transformOrigin: 'top left', transform: 'none' }],
+      { duration: 900, easing: 'cubic-bezier(.25, .6, .2, 1)' });
+  }
+}
+// the Problem card's Matrix C spot: empty until the matrix is set, then the matrix with an Edit button
+const ownSlot = r => ownState === 'entry' ? '<div class="own-slot" aria-label="Your matrix goes here"></div>'
+  : `${mxTable({ M: r.C, tight: true }, 'mx sm')}<button type="button" class="own-edit" id="ownEdit">Edit</button>`;
+function startOwn() {
+  ownState = 'go'; go(0);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    [$('flow'), $('mxWrap')].forEach((el, i) => el.animate([{ transform: 'translateX(90px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: 750, delay: i * 80, easing: 'cubic-bezier(.25, .6, .2, 1)', fill: 'backwards' }));
+  $('play').click(); // it runs itself; Play / Pause as usual
+}
+// while the matrix is being entered (or waiting for Start): the work area is covered and the player is locked
+function ownGate() {
+  const card = document.querySelector('.mx-card'), panel = $('ownPanel'), gate = ownState !== 'go';
+  card.classList.toggle('own-entry', gate); panel.hidden = !gate;
+  // the iterations card is folded away (the work area moves up into its space) until Begin, then fades in top to bottom
+  const now = document.querySelector('.card.now'), hide = ownState !== 'go';
+  if (ownGate.hid && !hide && cfg.examples[exIndex()].own && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    now.animate([{ clipPath: 'inset(0 0 100% 0)', opacity: 0 }, { clipPath: 'inset(0 0 0% 0)', opacity: 1 }], { duration: 700, easing: 'cubic-bezier(.3, .6, .3, 1)' });
+  now.classList.toggle('own-hide', hide);
+  ownGate.hid = hide; // (the player rewrites the card's classes every step, so the state lives here)
+  if (!hide && fitNow.key !== run.id + ':' + innerWidth) fitNow();
+  ['play', 'scrub', 'back', 'next', 'restart'].forEach(id => { if (gate) $(id).disabled = true; });
+  if (!gate) { $('play').disabled = $('scrub').disabled = $('restart').disabled = false; return; }
+  if (panel.dataset.st === ownState) return;
+  panel.dataset.st = ownState;
+  panel.innerHTML = ownState === 'entry'
+    ? `<p class="label">Your own</p><p class="own-h">Enter your matrix</p><p class="own-sub">The cost from each city (row) to each city (column). The diagonal stays ∞.</p>
+       ${ownTable(OWN, 'mx own big')}<button type="button" class="tbtn primary own-go" id="ownSolve">Set matrix</button><p class="own-err" id="ownErr" role="alert"></p>`
+    : `<p class="label">Your own</p><p class="own-h">Your matrix is set</p><p class="own-sub">It's now Matrix C, up in the Problem card. Press Begin to solve it step by step.</p>
+       <button type="button" class="tbtn primary own-go" id="ownStart">Begin ▶</button>`;
+  panel.querySelector('input')?.focus();
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#ownSolve')) solveOwn();
+  else if (e.target.closest('#ownStart')) startOwn();
+  else if (e.target.closest('#ownEdit')) { if (timer) stop(); ownNext = 'entry'; load(EXAMPLES.length - 1); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.own input')) solveOwn(); });
+
+// Every possible path from V0, so the tree is drawn in full from the start.
+function layout(n) {
+  const all = [];
+  const add = (path, parent) => {
+    all.push({ key: path.join(), path, city: path[path.length - 1], depth: path.length - 1, parent });
+    for (let j = 0; j < n; j++) if (!path.includes(j)) add([...path, j], path.join());
+  };
+  add([0], null);
+  const kids = key => all.filter(x => x.parent === key), leaves = {}, pos = {};
+  const count = x => (leaves[x.key] = kids(x.key).reduce((t, c) => t + count(c), 0) || 1);
+  count(all[0]);
+  const place = (x, from) => {
+    pos[x.key] = { x: (from + leaves[x.key] / 2) / leaves[all[0].key] * 100, y: x.depth * 72 };
+    let at = from;
+    kids(x.key).forEach(c => { place(c, at); at += leaves[c.key]; });
+  };
+  place(all[0], 0);
+  return { all, pos, width: leaves[all[0].key] * 64, height: (n - 1) * 72 + 44 };
+}
+
+// One matrix. Space for the min column and min row is always kept, so nothing jumps.
+function mxTable(v, cls = 'mx') {
+  const n = v.M.length;
+  const fresh = new Set((v.fresh || []).map(([r, c]) => r + ',' + c)), set = new Set((v.set || []).map(([r, c]) => r + ',' + c));
+  const tour = new Set((v.tour || []).slice(1).map((c, i) => v.tour[i] + ',' + c));
+  const minOf = m => m === Infinity ? '/' : m; // all-∞ row or column: a slash
+  // on the total steps the dotted min cells hop one by one: down the min column, across the min row
+  // Reduction step: an orange fill passes over every min cell, row mins top to bottom then column mins left to right
+  const tally = (cls, q) => (v.stage === 'rowsum' && cls === 'rmin') || (v.stage === 'colsum' && cls === 'cmin') ? ` tally" style="--d:${q}`
+    : v.stage === 'min' ? ` tally red" style="--d:${cls === 'rmin' ? q : n + q}` : '';
+  const minCell = (m, cls, q) => m === null ? `<td class="min ${cls} pending"></td>` : `<td class="min ${cls}${tally(cls, q)}">${minOf(m)}</td>`;
+  const cell = (x, i, j) => {
+    if (v.blank) return '<td class="blank"></td>';
+    const c = [], key = i + ',' + j;
+    // cascade: a row's number cells go left to right, a column's top to bottom (--d = place in line).
+    // ∞ and gray cells stay put.
+    // the blue/green fill sweeps across too; the light-gray "just set" ∞ cells cascade on Set ∞; dark cells stay put
+    let d = '';
+    const inLine = v.hl && v.hl.includes(v.axis === 'row' ? i : j);
+    if (inLine) {
+      c.push(v.axis === 'row' ? 'hl-r' : 'hl-c');
+      // several lines at once: one line after another (top row first / left column first), each left to right or top to bottom
+      const li = [...v.hl].sort((p, q) => p - q).indexOf(v.axis === 'row' ? i : j);
+      d = li * n + (v.axis === 'row' ? j : i);
+      if (x !== Infinity) c.push(v.axis === 'row' ? 'cas-r' : 'cas-c'); else c.push('ring'); // ∞ stays gray, a blue/green outline sweeps over it in line order
+    } else if (fresh.has(key)) {
+      const r = (v.rows || []).includes(i), cl = (v.cols || []).includes(j);
+      if (r || cl) { c.push(r ? 'cas-r' : 'cas-c'); d = r ? j : i; } else { c.push(i === j ? 'cas-d' : 'cas-c'); d = i === j ? i : n; }
+    }
+    const st = d === '' ? '' : ` style="--d:${d}"`;
+    if (v.circle && v.circle.includes(key)) c.push('circle');
+    if (v.strike && key in v.strike) { c.push('cut'); return `<td class="${c.join(' ')}"${st}><s>${v.strike[key]}</s><b>${show(x)}</b></td>`; }
+    if (x === Infinity) c.push('inf');
+    if (i === j) c.push('diag'); // the diagonal is always ∞, always grayed
+    if ((v.rows || []).includes(i) || (v.cols || []).includes(j)) c.push('band');
+    if (fresh.has(i + ',' + j)) c.push('fresh');
+    else if (x === Infinity && i !== j) c.push(set.has(key) ? 'fresh' : 'band');
+    if (v.pick && v.pick[0] === i && v.pick[1] === j) c.push('pick');
+    if (tour.has(i + ',' + j)) c.push('tour');
+    return `<td class="${c.join(' ')}"${st}>${x === Infinity ? '<span class="infg">∞</span>' : show(x)}</td>`;
+  };
+  const head = `<tr><th></th>${v.M.map((_, j) => `<th>${V(j)}</th>`).join('')}${v.tight && !v.rowMins ? '' : `<th class="${v.rowMins ? '' : 'hide'}">min</th>`}</tr>`;
+  const body = v.M.map((row, i) => `<tr><th>${V(i)}</th>${row.map((x, j) => cell(x, i, j)).join('')}${v.rowMins
+    ? minCell(v.rowMins[i], 'rmin', i) : v.tight ? '' : '<td class="min hide"></td>'}</tr>`).join('');
+  const foot = v.tight && !v.colMins ? '' : `<tr><th class="${v.colMins ? '' : 'hide'}">min</th>${v.M.map((_, j) => v.colMins
+    ? minCell(v.colMins[j], 'cmin', j) : '<td class="min hide"></td>').join('')}${v.tight && !v.rowMins ? '' : '<td class="min hide"></td>'}</tr>`;
+  return `<table class="${cls}">${head}${body}${foot}</table>`;
+}
+
+const exIndex = () => [...document.querySelectorAll('#examples button')].findIndex(b => b.getAttribute('aria-pressed') === 'true');
+
+// Pop-up with every operation on one node's matrix, in order.
+// B with every part named under its number
+function bEq(x, w, costOnly = false) {
+  const t = (v, label, c = 'ink', keep = false) => `<span class="bt c-${c}${costOnly && !keep ? ' dim' : ''}"><b>${v}</b><small>${label}</small></span>`, o = c => `<span class="bo">${c}</span>`;
+  return `<span class="beq">${t(w.Bp, 'B(parent)')}${o('+')}${t(show(w.cost), costLabel(x), 'pink', true)}${o('+')}${t(minsTerm(w), 'r: row + column mins')}${o('=')}${t(costOnly ? '?' : x.B, `B<sub>${NV(x)}</sub> bound`, 'purple')}</span>`;
+}
+
+// Replace el's content with html; when the pieces match up, only changed ones are touched so CSS transitions run
+function morph(el, html) {
+  const t = document.createElement('div'); t.innerHTML = html;
+  const a = [...el.children], b = [...t.children];
+  if (a.length !== b.length || a.some((o, i) => o.tagName !== b[i].tagName || o.dataset.key !== b[i].dataset.key)) { el.innerHTML = html; return; }
+  a.forEach((o, i) => {
+    const nu = b[i];
+    if (o.outerHTML === nu.outerHTML) return;
+    [...o.attributes].forEach(x => { if (!nu.hasAttribute(x.name)) o.removeAttribute(x.name); });
+    [...nu.attributes].forEach(x => o.setAttribute(x.name, x.value));
+    if (o.innerHTML !== nu.innerHTML) o.innerHTML = nu.innerHTML;
+  });
+}
+
+// ▶ on an ∞ rule: its cells flash one after another (the diagonal corner to corner)
+function playRule(kind) {
+  const t = $('matrix').querySelector('table'), n = run.n, i = +$('infPop').dataset.i, j = +$('infPop').dataset.j, r = [...Array(n).keys()];
+  // all-∞: every row that is all ∞ (left to right), then every column that is all ∞ (top to bottom)
+  const M = run.steps[at].view.M, allInf = () => [...r.filter(a => M[a].every(x => x === Infinity)).flatMap(a => r.map(c => [a, c])),
+    ...r.filter(c => M.every(row => row[c] === Infinity)).flatMap(c => r.map(a => [a, c]))];
+  const cells = { diag: r.map(d => [d, d]), row: r.map(c => [i, c]), col: r.map(q => [q, j]), home: [[j, 0]], allinf: kind === 'allinf' ? allInf() : [] }[kind];
+  cells.forEach(([a, b], d) => {
+    const td = t.rows[a + 1].cells[b + 1];
+    td.classList.remove('ping'); void td.offsetWidth;
+    td.style.setProperty('--p', d); td.classList.add('ping');
+  });
+}
+
+// ▶ in the Bound box: replay where a number came from, in place. The step goes back by itself after a few
+// seconds; meanwhile the button shows ↺ and puts it back at once.
+let replayUndo = null, replayTimer = null;
+function stopReplay() { clearTimeout(replayTimer); if (replayUndo) replayUndo(); replayUndo = null; }
+function replayBound(kind, btn) {
+  const s = run.steps[at], x = run.nodes[s.view.mx], w = run.work[x.k], n = run.n, p = x.parent == null ? null : run.nodes[x.parent];
+  const flash = el => { if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); };
+  const terms = $('mxB').querySelectorAll('.bt'); // B, B(parent), cost, r, bound
+  stopReplay();
+  flash(btn.closest('li'));
+  const mx = $('matrix'), id = $('mxId'), keep = [mx.innerHTML, id.innerHTML, id.className];
+  btn.classList.add('on'); btn.textContent = '↺'; btn.title = 'Back to the bound';
+  replayUndo = () => {
+    btn.classList.remove('on'); btn.textContent = '▶'; btn.title = 'Show where this comes from';
+    if (run.steps[at] === s) { mx.innerHTML = keep[0]; id.innerHTML = keep[1]; id.className = keep[2]; }
+  };
+  replayTimer = setTimeout(stopReplay, 4000);
+  // cost and B(parent) come from the parent: shown in the card next to the current matrix
+  const side = html => { id.innerHTML = html; id.className = 'mx-id side-peek'; };
+  if (kind === 'cost' || kind === 'bparent') {
+    flash(terms[kind === 'cost' ? 2 : 1]);
+    const what = kind === 'cost' ? 'cost' : 'B(parent)';
+    if (!p) return side(`<p class="label">${what}</p><p class="peek-h">No parent</p><p class="peek-note">The root has no parent, so ${what} = 0.</p>`);
+    if (kind === 'cost') return side(`<p class="mv-name al peek-name"><i class="mv-tag parent">Parent</i> <span class="mv-nm wipe">Matrix ${NV(p)}</span></p>
+      ${mxTable({ M: run.work[p.k].M, pick: [p.city, x.city], tight: true }, 'mx sm')}
+      <p class="peek-note">row ${V(p.city)}, column ${V(x.city)}: cost = <b class="c-pink">${show(w.cost)}</b></p>`);
+    flash($('tree').querySelector(`.bnode[data-key="${p.path.join()}"]`));
+    side(`<p class="mv-name al peek-name"><i class="mv-tag parent">Parent</i> <span class="mv-nm wipe">${NV(p)} Bound: <b class="c-purple">${p.B}</b></span></p><div class="bbtree mini peek-tree"></div>`);
+    // the tree as it stands, with the parent outlined
+    const pt = id.querySelector('.peek-tree');
+    drawTree(pt, s, true);
+    pt.querySelector(`.bnode[data-key="${p.path.join()}"]`)?.classList.add('parent-ring');
+    pt.style.height = Math.max(...[...pt.querySelectorAll('.bnode')].map(b => b.offsetTop + b.offsetHeight)) + 6 + 'px'; // only the levels with nodes
+    return;
+  }
+  // the reduction: row mins then column mins fill in next to the matrix, and their sums show in the card on the left
+  flash(terms[3]);
+  const t = mx.querySelector('table');
+  const fill = (isRow, from) => {
+    (isRow ? t.rows[0].cells[n + 1] : t.rows[n + 1].cells[0]).classList.remove('hide');
+    (isRow ? w.rowMins : w.colMins).forEach((m, q) => {
+      const td = isRow ? t.rows[q + 1].cells[n + 1] : t.rows[n + 1].cells[q + 1];
+      td.className = `min ${isRow ? 'rmin' : 'cmin'} replay-min`;
+      td.textContent = m === Infinity ? '/' : m;
+      td.style.setProperty('--p', from + q);
+    });
+  };
+  fill(true, 0); fill(false, n);
+  const list = a => a.map(m => m === Infinity ? '/' : m).join(' + ');
+  side(`<p class="label">Reduction of ${NV(x)}</p><p class="peek-h">Reduction<sub>${NV(x)}</sub> = ${w.rows + w.cols}</p>
+    <p class="peek-note"><b class="c-blue">Row mins</b>: ${list(w.rowMins)} = <b class="c-blue">${w.rows}</b></p>
+    <p class="peek-note"><b class="c-green">Column mins</b>: ${list(w.colMins)} = <b class="c-green">${w.cols}</b></p>
+    <p class="peek-note">${w.rows} + ${w.cols} = <b class="c-orange">${w.rows + w.cols}</b> (all-∞ lines are / and add 0)</p>`);
+  id.classList.add('side-red');
+}
+
+// the finished search: only the nodes that were made, laid out by their own leaves; the best tour's path in green
+function drawSummary(el) {
+  const N = run.nodes, kids = k => N.filter(x => x.parent === k), leaves = {}, pos = {}, Y = 78, H = 46;
+  const count = x => (leaves[x.k] = kids(x.k).reduce((t, c) => t + count(c), 0) || 1);
+  count(N[0]);
+  const place = (x, from) => { pos[x.k] = (from + leaves[x.k] / 2) / leaves[0] * 100; let a = from; kids(x.k).forEach(c => { place(c, a); a += leaves[c.k]; }); };
+  place(N[0], 0);
+  const onPath = x => run.tours.some(tr => x.path.every((c, t) => tr[t] === c)); // every optimal tour
+  el.style.width = Math.max(leaves[0] * 76, 240) + 'px';
+  el.style.height = (Math.max(...N.map(x => x.depth)) * Y + H) + 'px';
+  const lines = N.filter(x => x.parent != null).map(x => `<line class="on${onPath(x) ? ' path' : ''}" x1="${pos[x.parent]}%" y1="${N[x.parent].depth * Y + H}" x2="${pos[x.k]}%" y2="${x.depth * Y}"/>`).join('');
+  el.innerHTML = `<svg aria-hidden="true">${lines}</svg>` + N.map(x => `<div class="bnode ${x.status}${onPath(x) ? ' onpath' : ''}" style="left:${pos[x.k]}%;top:${x.depth * Y}px" title="${x.path.map(V).join(' → ')}">
+    ${x.status === 'pruned' ? '<i class="x">✗</i>' : ''}<b>${NV(x)} k=${x.k}</b><span>B=${x.B}</span></div>`).join('');
+}
+
+// a circle around el, drawn clockwise starting at the top (rx/ry swapped because the ellipse is turned -90° so its path starts at the top)
+function circleMark(el) {
+  if (!el) return;
+  el.querySelector('.circ')?.remove();
+  el.classList.add('circled');
+  const w = el.offsetWidth + 22, h = el.offsetHeight + 14;
+  el.insertAdjacentHTML('beforeend', `<svg class="circ" aria-hidden="true" style="width:${w}px;height:${h}px"><ellipse cx="${w / 2}" cy="${h / 2}" rx="${h / 2 - 2}" ry="${w / 2 - 2}" pathLength="1" transform="rotate(-90 ${w / 2} ${h / 2})"/></svg>`);
+}
+
+// summary pop-ups: every matrix, or every bound formula, in k order
+function openAll(which) {
+  const N = run.nodes;
+  $('allTitle').textContent = which === 'mx' ? 'Every matrix, in order' : 'Every formula, in order';
+  $('allBody').innerHTML = which === 'mx'
+    ? `<div class="all-grid">${N.map(x => { const w = run.work[x.k]; return `<div class="wcard ${x.status}"><p class="w-title"><b>Matrix ${NV(x)} k=${x.k}</b></p>
+        <p class="w-path">${x.path.map(V).join(' → ')}</p>${mxTable({ M: w.M, rowMins: w.rowMins, colMins: w.colMins }, 'mx sm')}${bSum(x, w)}</div>`; }).join('')}</div>`
+    : `<p class="all-fx">${FX}</p><ol class="all-list">${N.map(x => `<li><b>Matrix ${NV(x)} k=${x.k}</b>${bEq(x, run.work[x.k])}</li>`).join('')}</ol>`;
+  $('allDialog').showModal();
+}
+
+// cost from the parent to this node, e.g. cost with V0→V1 as a subscript; the root has no parent
+// a node's name: the k-th node made is Vk. Cities (V(city)) only name matrix rows, columns and costs.
+const NV = x => 'V' + x.k;
+// Cost step: a tiny tree of just this edge, parent on top, the child it goes to below; the edge draws itself
+const costLabel = x => x.parent == null ? 'cost' : `cost<sub>${V(run.nodes[x.parent].city)}→${V(x.city)}</sub>`;
+// the node's reduction R as one term: (row mins + column mins)
+const minsTerm = w => `(<em class="c-blue">${w.rows}</em> + <em class="c-green">${w.cols}</em>)`;
+
+// the same B as a column sum, for narrow cards
+function bSum(x, w) {
+  const row = (op, v, label, c = 'ink') => `<span class="bs-row c-${c}"><i>${op}</i><b>${v}</b><small>${label}</small></span>`;
+  return `<div class="bsum"><p class="bs-h">B(${NV(x)}, k=${x.k})</p>${row('', w.Bp, 'B(parent)')}${row('+', show(w.cost), costLabel(x), 'pink')}${row('+', minsTerm(w), 'r: row + column mins')}${row('=', x.B, 'bound', 'purple')}</div>`;
+}
+
+// just the level a node lives on: its parent on top, the parent's children (as of step s) below
+function levelTree(s, x) {
+  const box = (n, c, left, top) => `<div class="bnode ${n.status} ${c}" style="left:${left}%;top:${top}px">${n.status === 'pruned' ? '<i class="x">✗</i>' : ''}<b>${NV(n)}</b><span>B=${n.B ?? '?'}</span></div>`;
+  const me = s.nodes[x.k];
+  if (x.parent == null) return `<div class="bbtree mini bound-tree" style="height:28px">${box(me, 'upd', 50, 0)}</div>`;
+  const kids = s.nodes.filter(n => n && run.nodes[n.k].parent === x.parent);
+  // top row: the parent and its siblings (⋮ above them when the tree continues up); bottom row: the parent's children.
+  // compact and centered: each row is spaced GAP% apart; the top row is centered in the box, the children centered
+  // under their parent (kept inside the box), the same left-to-right order as the next iteration's tree
+  const gp = run.nodes[x.parent].parent, tops = gp == null ? [s.nodes[x.parent]] : s.nodes.filter(n => n && run.nodes[n.k].parent === gp);
+  const GAP = 22, row = (list, c) => { const w = (list.length - 1) * GAP, l = Math.min(Math.max(c - w / 2, 12), 88 - w); return new Map(list.map((n, i) => [n.k, l + i * GAP])); };
+  const tpos = row(tops, 50), kpos = row(kids, tpos.get(x.parent)), fx = n => tpos.get(n.k) ?? kpos.get(n.k);
+  const up = gp != null ? 26 : 0, px = fx(s.nodes[x.parent]), mid = tops.reduce((t, n) => t + fx(n), 0) / tops.length;
+  const lines = (gp != null ? tops.map(n => `<line class="on" x1="${mid}%" y1="12" x2="${fx(n)}%" y2="${up}"/>`) : [])
+    .concat(kids.map(n => `<line class="on" x1="${px}%" y1="${up + 28}" x2="${fx(n)}%" y2="${up + 50}"/>`)).join('');
+  return `<div class="bbtree mini bound-tree" style="height:${up + 78}px">${up ? `<span class="tree-more" style="left:${mid}%" title="The tree continues above">⋮</span>` : ''}<svg aria-hidden="true">${lines}</svg>${tops.map(n => box(n, n.k === x.parent ? 'par' : '', fx(n), up)).join('')}${kids.map(n => box(n, n.k === x.k ? 'upd' : '', fx(n), up + 50)).join('')}</div>`;
+}
+
+// the state-space tree; mini = only the nodes made so far, squeezed into the side box
+function drawTree(el, s, mini = false, best = null) {
+  const { all, pos, width } = run.layout, sy = mini ? 0.68 : 1, nh = mini ? 31 : 44;
+  const byKey = {};
+  s.nodes.forEach(x => { byKey[x.path.join()] = x; });
+  const shown = g => !mini || byKey[g.key];
+  const onPath = new Set(best ? best.map((_, t) => best.slice(0, t + 1).join()) : []);
+  const v = s.view, hereKey = mini && v.entered != null ? run.nodes[v.mx].path.join() : null;
+  const soonKey = mini && s.line === 9 && s.focus != null ? s.nodes[s.focus].path.join() : null;
+  el.style.minWidth = mini ? '' : width + 'px';
+  el.style.height = (mini ? Math.max(0, ...s.nodes.map(x => pos[x.path.join()]?.y ?? 0)) * sy + nh : (run.n - 1) * 72 * sy + nh) + 'px';
+  const lines = all.filter(x => x.parent !== null && shown(x)).map(x => {
+    const a = pos[x.parent], b = pos[x.key];
+    const lc = [byKey[x.key] ? 'on' : '', onPath.has(x.key) ? 'path' : '', x.key === hereKey ? 'arrive' : '', x.key === soonKey ? 'soon' : ''].join(' ');
+    return `<line data-key="${x.key}" class="${lc}"${x.key === hereKey ? ' pathLength="1"' : ''} x1="${a.x}%" y1="${a.y * sy + nh}" x2="${b.x}%" y2="${b.y * sy}"/>`;
+  }).join('');
+  // entering a node: a dot travels down the edge from the parent, then the node opens up
+  const hg = hereKey && all.find(g => g.key === hereKey), pa = hg && hg.parent !== null && pos[hg.parent], pb = hg && pos[hereKey];
+  const dot = pa ? `<circle class="trav" r="4" cx="${pa.x}%" cy="${pa.y * sy + nh}"><animate attributeName="cx" from="${pa.x}%" to="${pb.x}%" dur=".44s" begin="indefinite" fill="freeze" calcMode="spline" keySplines=".4 0 .2 1"/><animate attributeName="cy" from="${pa.y * sy + nh}" to="${pb.y * sy}" dur=".44s" begin="indefinite" fill="freeze" calcMode="spline" keySplines=".4 0 .2 1"/></circle>` : '';
+  morph(el, `<svg aria-hidden="true">${lines}${dot}</svg>` + all.filter(shown).map(g => {
+    const p = pos[g.key], x = byKey[g.key], at = `left:${p.x}%;top:${p.y * sy}px`;
+    // not made yet: the name it will get (Vk), or blank if the search never makes it
+    if (!x) { const later = run.nodes.find(t => t.path.join() === g.key);
+      return `<div class="bnode ghost" data-key="${g.key}" style="${at}" title="${g.path.map(V).join(' → ')}"><b>${later ? NV(later) : ''}</b></div>`; }
+    const c = [x.status];
+    if (s.cur === x.k) c.push('current');
+    if (s.focus === x.k) c.push('focus');
+    if (mini && g.key === hereKey) c.push('here', 'arrive');
+    if (g.key === soonKey) c.push('soon');
+    if (mini && s.line >= 9 && s.line <= 15 && s.cur === x.k) c.push('par'); // the parent of the node being built: red // the parent, matching the red Parent tag
+    if (mini && s.line === 5 && x.status === 'alive') c.push('pickme');
+    if (mini && v.stage === 'tree' && v.mx === x.k) c.push('upd');
+    if (onPath.has(g.key)) c.push('onpath');
+    return `<div class="bnode ${c.join(' ')}" data-key="${g.key}" style="${at}" title="${x.path.map(V).join(' → ')} · k=${x.k} · B=${x.B ?? '?'}">
+      ${x.status === 'pruned' ? '<i class="x">✗</i>' : ''}<b>${NV(x)}${mini ? '' : ` k=${x.k}`}</b><span>B=${x.B ?? '?'}</span></div>`;
+  }).join(''));
+  if (dot && !matchMedia('(prefers-reduced-motion: reduce)').matches) el.querySelectorAll('circle.trav animate').forEach(a => a.beginElement());
+}
+
+function openWork(k) {
+  const x = run.nodes[k], w = run.work[k];
+  $('wdTitle').textContent = `Matrix ${NV(x)} k=${k}`;
+  $('wdPath').textContent = x.path.map(V).join(' → ');
+  $('wdBase').innerHTML = `<p class="mx-title">Base C</p>${mxTable({ M: run.C, tight: true }, 'mx sm')}`;
+  $('wdSteps').innerHTML = w.stages.map((st, i) => `<li class="c-${st.c}">
+      <p class="wd-h"><i>${i + 1}</i>${st.title}</p>${mxTable(st.v, 'mx sm')}${i === w.stages.length - 1 ? bSum(x, w) : `<p class="wd-note">${st.note}</p>`}</li>`).join('');
+  $('workDialog').showModal();
+}
+
+const FLOWS = {
+  intro: [['purple', 'Find the root bound', ['intro']]],
+  root: [['ink', 'Base C', [1]], ['pink', 'Copy', ['copyC']], ['blue', 'Reduce rows', [2, 'rowsum']], ['green', 'Reduce columns', [3, 'colsum']], ['orange', 'Reduction', ['min']], ['purple', 'Bound', ['bound']], ['ink', 'Update tree', ['tree']]],
+  pick: [['ink', 'Pick lowest bound', [5, 6]], ['purple', 'Compare with best', [7]], ['ink', 'Branch', [8, 9]]],
+  child: [['pink', 'Copy', ['copy']], ['ink', 'Set ∞', [11]], ['blue', 'Reduce rows', [12, 'rowsum']], ['green', 'Reduce columns', [13, 'colsum']], ['orange', 'Reduction', ['min']], ['pink', 'Cost', ['cost']], ['purple', 'Bound', ['bound']], ['ink', 'Update tree', ['tree']]],
+  done: [['green', 'Best tour', [16]], ['ink', 'Summary', ['summary']]],
+};
+const flowOf = s => s.view.stage === 'intro' ? FLOWS.intro : s.line <= 4 ? FLOWS.root : s.line <= 9 ? FLOWS.pick : s.line <= 15 ? FLOWS.child : FLOWS.done;
+// a matrix by its node: Matrix V1 R(V1, k=1)
+const nameOf = k => k === 'C' ? 'Matrix C' : `Matrix V${k} <span>R(V${k}, k=${k})</span>`;
+// headings over a matrix carry only its name; R(Vk, k=k) goes centered under the matrix
+const headOf = k => k === 'C' ? 'Matrix C' : `Matrix V${k}`;
+const rOf = k => k === 'C' ? '' : `R(V${k}, k=${k})`;
+
+// given (C), building (being reduced) or final (done, ready to read costs from)
+function mxState(t) {
+  const v = t.view;
+  if (v.mx === 'C') return 'given';
+  if (['min', 'cost', 'bound', 'tree'].includes(v.stage) || [5, 6, 7, 8, 9].includes(t.line)) return 'final';
+  return 'building';
+}
+
+// what the tree does at each decision; the last field picks when it lights up
+const TREE_RULES = [
+  ['blue', 'Explore', 'the live node with the lowest bound. Ties go to the smaller k.', s => [5, 6].includes(s.line)],
+  ['purple', 'Compare', 'its bound with the best tour so far.', s => s.line === 7],
+  ['ink', 'Branch', 'if the path is not finished: one child per unvisited city.', s => s.line >= 8 && s.line <= 15 && s.nodes[s.cur]?.status !== 'solution'],
+  ['green', 'Tour', 'if every city is visited: the bound is the real cost. Lower than best? It becomes best.', s => s.line === 8 && s.nodes[s.cur]?.status === 'solution'],
+  ['red', 'Prune', 'once the lowest live bound > best: every live node is pruned and the search stops. A tie is kept.', s => s.line === 7 && s.nodes.some(x => x.status === 'pruned')],
+];
+
+const STATUS = { alive: 'live', explored: 'explored', pruned: 'pruned', solution: 'best tour', new: 'computing' };
+const num = (c, v) => `<em class="c-${c}">${v}</em>`;
+// the exam formula, color-coded: i = current node, j = parent node
+const FX = '<span class="fx-line"><em class="c-purple">B<sub>i</sub></em> = B<sub>j</sub> + <em class="c-pink">cost<sub>j→i</sub></em> + <em class="c-orange">r<sub>i</sub></em></span>';
+
+
+// the dashed formula box under the matrix spans from the left card to the right box; the text stays centered under the matrix
+// the matrix's cells (not its row labels or min column) sit centered in the middle column, on every step
+function centerMx() {
+  const wrap = $('mxWrap'), tb = $('matrix')?.querySelector('table'), under = $('mxUnder'), rr = $('mxR');
+  [tb, under, rr].forEach(e => e && (e.style.translate = ''));
+  if (!tb || wrap.classList.contains('copying')) return; // the cost step keeps the matrix exactly where the other steps put it
+  const row = [...tb.rows].find(r => r.querySelector('td')), tds = row && [...row.querySelectorAll('td')].slice(0, run.n);
+  if (!tds?.length) return;
+  // offsets ignore transforms, so a slide or zoom running on the table can't throw this off
+  // center on the whole work area (the side boxes differ in width), but stay inside the middle column
+  const mid = $('matrix').closest('.mx-mid'), last = tds[tds.length - 1];
+  const lo = absX(mid) - absX(tb), hi = absX(mid) + mid.offsetWidth - absX(tb) - tb.offsetWidth;
+  const dx = Math.round(Math.min(hi, Math.max(lo, absX(wrap) + wrap.offsetWidth / 2 - (absX(tds[0]) + absX(last) + last.offsetWidth) / 2)));
+  if (Math.abs(dx) > 1) [tb, under, rr].forEach(e => e && (e.style.translate = dx + 'px 0'));
+}
+// Update tree: a red outline runs once around the new node, counterclockwise from its top-left corner, then fades
+const absX = e => { let x = 0; for (; e; e = e.offsetParent) x += e.offsetLeft; return x; };
+function alignMx() {
+  const sets = [[$('mxUnder'), $('matrix'), $('mxR')], ...[...document.querySelectorAll('.mv-t, .mx-peek')].map(b => [b.querySelector('.mv-name'), b, b.querySelector('.mx-r')])];
+  for (const [head, box, r] of sets) {
+    const tb = box?.querySelector('table'), row = tb && [...tb.rows].find(x => x.querySelector('td'));
+    if (head) head.style.paddingLeft = head.style.marginLeft = head.style.width = ''; if (r) { r.style.marginLeft = ''; r.style.width = ''; r.style.marginTop = ''; }
+    if (!row || !tb.offsetParent) continue;
+    const tds = [...row.querySelectorAll('td')].slice(0, run.n), x0 = absX(tds[0]), last = tds[tds.length - 1], x1 = absX(last) + last.offsetWidth;
+    // the tag and name sit centered over the cells, R(Vk, k) centered under them
+    if (head) { head.classList.add('al'); head.style.marginLeft = (x0 - absX(head)) + 'px'; head.style.width = (x1 - x0) + 'px'; }
+    if (r) {
+      r.style.marginLeft = (x0 - absX(r)) + 'px'; r.style.width = (x1 - x0) + 'px';
+    }
+  }
+  // the parent's R sits on the same line as the current matrix's R
+  const pr = document.querySelector('.mx-peek .mx-r'), mr = $('mxR');
+  if (pr && pr.offsetParent && mr.offsetParent) pr.style.marginTop = (parseFloat(getComputedStyle(pr).marginTop) + mr.getBoundingClientRect().top - pr.getBoundingClientRect().top) + 'px';
+}
+function fitMxB() {
+  const b = $('mxB'), wrap = $('mxWrap');
+  if (!b || !wrap) return;
+  holdHeight(wrap.closest('.mx-card'));
+  centerMx();
+  b.style.margin = b.style.padding = '';
+  const cols = getComputedStyle(wrap).gridTemplateColumns.split(' ').map(parseFloat);
+  if (cols.length < 3 || getComputedStyle(b).display === 'none') return;
+  const gap = parseFloat(getComputedStyle(wrap).columnGap) || 0, l = cols[0] + gap, r = cols[2] + gap, pad = parseFloat(getComputedStyle(b).paddingLeft) || 0;
+  b.style.marginLeft = -l + 'px'; b.style.marginRight = -r + 'px';
+  b.style.paddingLeft = b.style.paddingRight = pad + Math.min(l, r) + 'px';
+  // now that it reaches under the side boxes, sit below whichever is taller
+  // the Steps and Work boxes have one fixed size, so their bottom is a fixed line: Calculations always sits below it
+  const ws = getComputedStyle(wrap), line = wrap.getBoundingClientRect().top + (parseFloat(ws.getPropertyValue('--hd')) || 0) + (parseFloat(ws.getPropertyValue('--box-h')) || 0);
+  const top = b.getBoundingClientRect().top, low = Math.max(line, ...['mxId', 'infPop'].map(id => {
+    const el = $(id); return el && el.offsetParent && getComputedStyle(el).visibility !== 'hidden' ? el.getBoundingClientRect().bottom : 0; }));
+  const gapH = getComputedStyle(b, '::before').content === 'none' ? 12 : 30; // room for the Calculations tag
+  if (low + gapH > top) b.style.marginTop = (parseFloat(getComputedStyle(b).marginTop) + low + gapH - top) + 'px';
+}
+addEventListener('resize', () => { alignMx(); fitMxB(); });
+
+startPlayer({
+  title: 'Traveling Salesperson',
+  tag: 'Branch &amp; bound',
+  pseudo: PSEUDO,
+  code: LISTINGS.tsp,
+  stackLabel: 'Live nodes (lowest bound first)',
+  examples: EXAMPLES,
+  hideList: true,
+  build(C) { const r = buildSteps(C); r.layout = layout(r.n); return r; },
+  problem: (ex, r) => { ownState = ex.own ? (ownNext || 'entry') : 'go'; ownNext = null; return `
+    <div class="prob-text"><p class="title">Problem</p><p>${ex.question}</p></div>
+    <div class="prob-mx"><p class="mx-title">Matrix C</p>${ex.own ? ownSlot(r) : mxTable({ M: r.C, tight: true }, 'mx sm')}</div>`; },
+  overview(r, s) {
+    // only the nodes created so far, as they are at this step
+    const rows = s.nodes.map(x => `<tr class="${s.cur === x.k || s.focus === x.k ? 'on' : ''}"><td>${x.k}</td><td>${x.path.map(V).join('→')}</td><td>${x.B === null ? '—' : x.k === 0 ? `0 + 0 + ${x.r}` : `${s.nodes[x.parent].B} + ${show(x.cost)} + ${x.r}`}</td><td><b>${x.B ?? '—'}</b></td><td class="st-${x.status}">${STATUS[x.status]}</td></tr>`).join('');
+    return `<p class="ov-note">Every node created so far. Bound = B(parent) + cost + r.</p>
+      <table class="tbl"><tr><th>k</th><th>Path</th><th>B(parent) + cost + r</th><th>Bound</th><th>Status</th></tr>${rows || '<tr><td colspan="5">No nodes yet. The root comes after the reductions.</td></tr>'}</table>
+      <p class="ov-note" style="margin-top:12px">${s.bestTour ? `Best tour so far: <b>${s.bestTour.map(V).join(' → ')}</b> = ${s.best}` : 'No tour found yet.'}</p>`;
+  },
+
+  formulas: `
+    <div class="formulas">
+      <section class="fx">
+        <p class="fx-title">Bound of a node</p>
+        <p class="fx-main">${FX}</p>
+        <p class="fx-say">The bound of the current node = the bound of its parent + the cost from the parent to it + the reduction of its matrix.</p>
+        <dl class="fx-terms">
+          <dt><em class="c-purple">B<sub>i</sub></em></dt><dd>the bound: the lowest cost any tour through this node could have</dd>
+          <dt>B<sub>j</sub></dt><dd>the bound of the parent node</dd>
+          <dt><em class="c-pink">cost<sub>j→i</sub></em></dt><dd>found in the <b>parent's</b> reduced matrix at [V<sub>j</sub>][V<sub>i</sub>]: row = parent, column = current. Not from C.</dd>
+          <dt><em class="c-orange">r<sub>i</sub></em></dt><dd>the reduction of the current node's matrix = <em class="c-blue">row mins</em> + <em class="c-green">column mins</em></dd>
+        </dl>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Reduction of a node</p>
+        <p class="fx-main"><em class="c-orange">r<sub>i</sub></em> = <em class="c-blue">row mins</em> + <em class="c-green">column mins</em></p>
+        <p class="fx-say">Rows first, then columns. An all-∞ row or column gets / and adds 0.</p>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Cost of a node, example</p>
+        <p class="fx-say">Child V2 of parent V1: open Matrix V1, go to row V1, column V2. That value is <em class="c-pink">cost<sub>V1→V2</sub></em>.</p>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Parent or child? Common mix-ups</p>
+        <p class="fx-main">Parent = the node you picked and are branching from. Child = the new node you're making.</p>
+        <p class="fx-say">The child's path is the parent's path plus one city. In the tree, the parent is the node one level up, joined by a line.</p>
+        <ul class="fx-rules" style="margin-top:10px">
+          <li><b>"Now in Matrix V<sub>k</sub>" means you're in the child.</b> Right after the copy, its numbers look exactly like the parent's because you just copied them. It is still the child's matrix: set ∞ and both reductions happen here. The parent's matrix never changes.</li>
+          <li><b>Matrix V5 means node k = 5, not city V5.</b> It is written as (V3, k=5): the 5th node made, ending at city V3. Rows and columns are always cities.</li>
+          <li><b>Each piece of the bound comes from one place.</b> <em class="c-pink">cost</em> comes from the <b>parent's</b> matrix. <em class="c-orange">r</em> comes from the <b>child's</b> matrix. B<sub>j</sub> is the <b>parent's</b> bound in the tree.</li>
+          <li><b>To find the cost cell, use cities, not k.</b> Row = the city the parent ends at, column = the city the child goes to.</li>
+          <li><b>Set ∞ uses the same two cities.</b> Row = the parent's city (you're leaving it), column = the child's city (you're entering it).</li>
+          <li><b>Siblings are not parents.</b> The second child of a parent copies the parent again, never the first child.</li>
+        </ul>
+        <div class="fx-box">
+          <p class="fx-title">Example from the sample midterm</p>
+          <p class="fx-say">Parent (V1, k=1) ends at city V1. Child (V3, k=5) goes to city V3. Matrix V5 starts as a copy of Matrix V1. <em class="c-pink">cost</em> = Matrix V1 [row V1][column V3] = 2. <em class="c-orange">r</em> = Matrix V5's row + column mins = 0. B = 18 + 2 + 0 = 20.</p>
+        </div>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Root</p>
+        <p class="fx-main">B(V0, k=0) = 0 + 0 + (<em class="c-blue">row mins</em> + <em class="c-green">column mins</em>)</p>
+        <p class="fx-say">No parent, so cost = 0 and B<sub>parent</sub> = 0.</p>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Explore and stop</p>
+        <p class="fx-main">Next: the live node with the lowest <em class="c-purple">bound</em></p>
+        <p class="fx-main">Stop: once the lowest live <em class="c-purple">bound</em> > the best tour</p>
+        <p class="fx-say">Ties go to the smaller k. At a leaf (every city visited), the bound is the real tour cost.</p>
+      </section>
+      <section class="fx">
+        <p class="fx-title">∞ rules, child V<sub>i</sub> of parent V<sub>j</sub></p>
+        <ul class="fx-rules">
+          <li><b>Diagonal → ∞</b> a city can't visit itself</li>
+          <li><b>Row V<sub>j</sub> = ∞</b> you can't leave the parent again</li>
+          <li><b>Column V<sub>i</sub> = ∞</b> nothing else can enter the child</li>
+          <li><b>[V<sub>i</sub>][V0] = ∞</b> no early trip home</li>
+          <li><b>All-∞ row or column → min /</b> when you reduce</li>
+        </ul>
+      </section>
+    </div>`,
+  guide: `
+    <div class="steps-pane">
+      <section>
+        <p class="label" style="margin-bottom:8px">What to do, step by step</p>
+        <ol class="recipe" id="recipe">${RECIPE.map((s, i) => s.grp ? `<li class="grp">${s.grp}</li>` : `<li class="st c-${s.c}" data-i="${i}"><span>${s.text}</span></li>`).join('')}</ol>
+      </section>
+      <section>
+        <p class="label" style="margin-bottom:8px">Rules</p>
+        <ul class="rules" id="rules">${RULES.map(([a, b]) => `<li><b>${a}</b>: ${b}</li>`).join('')}</ul>
+        <p class="mnemonic"><b>Mnemonic:</b> leave the row, enter the column, no early trip home.</p>
+      </section>
+    </div>`,
+  sections: `
+    <section class="card mx-card">
+      <div class="sec-head">
+        <p class="title" id="mxLabel">Matrix</p>
+        <ul class="legend">
+          <li><i class="l-exp"></i>Row mins</li>
+          <li><i class="l-sol"></i>Column mins</li>
+          <li><i class="l-orange"></i>Reduction</li>
+          <li><i class="l-pink"></i>cost</li>
+          <li><i class="l-purple"></i>Bound</li>
+          <li><i class="l-ink"></i>Set to ∞</li>
+          <li><i class="l-old"></i>Already ∞</li>
+        </ul>
+      </div>
+      <div class="own-panel" id="ownPanel" hidden></div>
+      <div class="flow" id="flow"></div>
+      <div class="mx-wrap" id="mxWrap">
+        <div class="mx-id" id="mxId"></div>
+        <div class="mx-pair" id="mxPair"></div>
+        <div class="mx-mid"><p class="mv-name mx-under" id="mxUnder"></p><div class="scroll-x"><div id="matrix"></div><p class="mx-r" id="mxR"></p></div><p class="mx-b" id="mxB"></p></div>
+        <div class="mx-peek" id="mxPeek"></div>
+        <aside class="inf-pop" id="infPop"></aside>
+      </div>
+      <div class="sum-view" id="sumView" hidden>
+        <div class="sum-tree"><div class="bbtree sum" id="sumTree"></div></div>
+        <div class="sum-btns" id="sumBtns">
+          <p class="sum-best" id="sumBest"></p>
+          <button class="tbtn" type="button" id="allMx">View all matrices</button>
+          <button class="tbtn" type="button" id="allFx">View all formulas</button>
+        </div>
+        <div class="sum-why"><p class="label">Why each node</p><ol class="why" id="sumWhy"></ol></div>
+      </div>
+      <dialog class="wd all-d" id="allDialog">
+        <div class="all-head"><form method="dialog"><button class="tbtn">← Back</button></form><h2 id="allTitle"></h2></div>
+        <div id="allBody"></div>
+      </dialog>
+    </section>`,
+
+  workLabel: 'Reductions / state space tree',
+  panelLabel: 'Formulas / Code',
+  right: `
+    <div class="right-work" id="rightWork">
+      <div class="sec-head">
+        <p class="title">Work: Matrix Reductions</p>
+        <ul class="legend">
+          <li><i class="l-exp"></i>Row mins</li>
+          <li><i class="l-sol"></i>Column mins</li>
+          <li><i class="l-ink"></i>New ∞</li>
+          <li><i class="l-old"></i>Already ∞</li>
+        </ul>
+      </div>
+      <p class="hint">Click a matrix to see every step on it, in order.</p>
+      <div class="work" id="work"></div>
+      <dialog class="wd" id="workDialog">
+        <div class="wd-head">
+          <div><p class="label">Every step, in order</p><h2 id="wdTitle"></h2><p class="w-path" id="wdPath"></p></div>
+          <div class="wd-base" id="wdBase"></div>
+          <form method="dialog"><button class="tbtn" aria-label="Close">Close</button></form>
+        </div>
+        <ol class="wd-steps" id="wdSteps"></ol>
+      </dialog>
+    </div>
+    <div class="right-tree">
+      <div class="sec-head">
+        <p class="title">State-space tree</p>
+        <ul class="legend">
+          <li><i class="l-pink"></i>Computing</li>
+          <li><i class="l-exp"></i>Explored</li>
+          <li><i class="l-prune"></i>Pruned</li>
+          <li><i class="l-sol"></i>Best</li>
+        </ul>
+      </div>
+      <div class="scroll-x tree-box"><div class="bbtree sm" id="tree"></div></div>
+      <p class="label tree-h">Rules</p>
+      <ul class="tree-rules" id="treeRules">${TREE_RULES.map(([c, h, t]) => `<li class="c-${c}"><b>${h}</b> ${t}</li>`).join('')}</ul>
+      <p class="label tree-h">Why each node</p><ol class="why" id="why"></ol>
+    </div>`,
+  render(s) {
+    requestAnimationFrame(fitMxB);
+    clearTimeout(replayTimer); replayUndo = null;
+    // where the copied matrix sits right now, so the next step can slide it into place
+    const copying = $('mxWrap').classList.contains('copying');
+    // first value cell of the copied matrix: the slide lines up on the cells, not the table's edge
+    const intoWas = copying && document.querySelector('.mv-into table td')?.getBoundingClientRect();
+    // the source matrix (C or the parent) on the left: kept as a ghost so it can drop away while the copy slides left
+    const fromEl = copying ? document.querySelector('.mv-from') : null, fromWas = fromEl?.getBoundingClientRect(), fromGhost = fromEl?.cloneNode(true);
+    // the ghost leaves the matrix card, so it keeps its cells' sizes by hand
+    if (fromGhost) { const src = fromEl.querySelectorAll('td'); fromGhost.querySelectorAll('td').forEach((td, q) => {
+      const w = src[q].offsetWidth + 'px'; Object.assign(td.style, { width: w, minWidth: w, maxWidth: w, height: src[q].offsetHeight + 'px', fontSize: getComputedStyle(src[q]).fontSize }); }); }
+    document.querySelectorAll('#recipe .st').forEach(li => li.classList.toggle('on', RECIPE[li.dataset.i].lines.includes(s.line)));
+    markNow(RECIPE, s.line);
+    document.querySelectorAll('#rules li').forEach((li, i) => li.classList.toggle('on', RULES[i][2].includes(s.line)));
+
+    // where this step sits in the current stage; Now in lights up what comes next (Set ∞ for a child, Reduce rows for the root)
+    const key = s.view.entered != null ? (s.view.entered === 'C' ? 2 : 11) : s.view.stage ?? s.line;
+    const flow = flowOf(s), on = flow.findIndex(x => x[2].includes(key));
+    morph($('flow'), s.view.stage === 'intro' ? '' : flow.map(([c, t], i) => `<span class="c-${c} ${i < on ? 'past' : i === on ? 'on' : ''}">${t}</span>`).join('<i>→</i>'));
+
+    // current matrix
+    const v = s.view, state = mxState(s), sum = v.stage === 'summary';
+    $('mxLabel').textContent = v.title;
+    // a final matrix's mins live in the bound line, so its dotted min cells go (space stays reserved).
+    // Reduction keeps the dotted outlines without the colors.
+    const setInf = { set: run.work[v.mx]?.fresh }; // this matrix's own Set ∞ cells stay light gray in later steps
+    $('matrix').innerHTML = mxTable(state === 'final' && v.stage !== 'min' ? { ...v, ...setInf, rowMins: null, colMins: null } : { ...v, ...setInf }, v.stage === 'min' ? 'mx plain' : 'mx');
+    // cost step: the parent's matrix to the right of the current one, cost cell lit
+    $('mxWrap').classList.toggle('costing', v.stage === 'cost');
+    $('mxPeek').innerHTML = v.stage === 'cost'
+      ? `<p class="mv-name"><i class="mv-tag parent">Parent</i> <span class="mv-nm">${headOf(v.peek)}</span></p><div class="scroll-x">${mxTable({ M: run.work[v.peek].M, pick: v.peekPick, tight: true }, 'mx')}<p class="mx-r">${rOf(v.peek)}</p></div>` : '';
+
+    // which matrix this is (the cost step peeks at the parent's); it pops when we move to a different one
+    const mkOf = t => t.view.mx, mk = mkOf(s);
+    const owner = mk === 'C' ? null : run.nodes[mk];
+    const mxName = mk === 'C' ? 'Matrix C' : `Matrix ${NV(owner)}`;
+    const mxR = mk === 'C' ? 'the given costs' : `R(${NV(owner)}, k=${mk})`;
+    // the left card tells the story: which matrix we're finding and where it comes from
+    const kid = s.line === 9 ? (run.nodes[s.focus] ?? [...s.nodes].reverse().find(x => x.status === 'new')) : owner;
+    const nm = x => x ? `<b>Matrix ${NV(x)}</b>` : "<b>Matrix C</b>", par = x => x?.parent != null ? run.nodes[x.parent] : null;
+    const from = x => par(x) ? `It comes from its parent, ${nm(par(x))}` : 'It is the root, so it comes from <b>C</b>';
+    let role = {
+      1: 'This is the given cost matrix <b>C</b>. Every bound starts from here.',
+      2: `We're finding ${nm(owner)}, the root. It starts from <b>C</b>, so we reduce each row by its min.`,
+      3: `Still finding ${nm(owner)}, the root. Now we reduce each column by its min.`,
+      5: 'We pick which node to explore next: the live node with the lowest bound.',
+      6: `${nm(owner)} has the lowest bound, so we explore it.`,
+      7: `We compare ${nm(owner)}'s bound with the best tour so far.`,
+      8: `${nm(owner)} isn't a full tour yet, so we make its children.`,
+      9: kid ? `We're now finding ${nm(kid)}. It comes from its parent, ${nm(owner)}, so we start from ${nm(owner)}.` : `We make the children of ${nm(owner)}.`,
+      11: `We're finding ${nm(owner)}. ${from(owner)}; now we set ∞ on the paths it can't use.`,
+      12: `We're finding ${nm(owner)}. We reduce each row by its min.`,
+      13: `We're finding ${nm(owner)}. We reduce each column by its min.`,
+      16: 'The best tour, traced on <b>C</b>.' }[s.line];
+    role = {
+      min: `${nm(owner)} is reduced. Add the row and column mins: that's its reduction.`,
+      cost: owner && par(owner) ? `For ${nm(owner)}'s cost, we look back at its parent, ${nm(par(owner))}: row ${V(par(owner).city)}, column ${V(owner.city)}.` : 'The root has no parent, so its cost is 0.',
+      bound: `We have every part for ${nm(owner)}: parent's bound + cost + reduction = its bound.`,
+      tree: `${nm(owner)} is done. It goes in the tree with its bound.` }[v.stage] || role;
+    if (v.copyFrom) role = v.copyFrom.k === 'C' ? `We're finding ${nm(owner)}, the root. It comes from <b>C</b>, so we copy C first.` : `We're finding ${nm(owner)}. ${from(owner)}, so we copy that matrix first.`;
+    if (v.entered != null) role = v.entered === 'C' ? `${nm(owner)} now holds a copy of <b>C</b>. Next: reduce its rows.` : `${nm(owner)} now holds a copy of its parent, ${nm(par(owner))}. Next: set ∞.`;
+    const prev = run.steps[at - 1], changed = !prev || mkOf(prev) !== mk;
+    const seen = run.steps.slice(0, at).some(t => mkOf(t) === mk);
+    const stateChanged = !prev || mxState(prev) !== state;
+    const chips = [
+      v.entered != null ? '<span class="mx-chip new">Now in</span>' : changed && mk !== 'C' ? `<span class="mx-chip ${seen ? 'back' : 'new'}">${seen ? 'Back to' : 'New matrix'}</span>` : '',
+      `<span class="mx-chip ${state}">${{ given: 'Given', building: 'In progress', final: '✓ Final' }[state]}</span>`,
+    ].join('');
+    const idBox = $('mxId');
+    // top of the card: the step you're on (same as the lit pill), then where you are, on one line
+    // the Steps heading says what to do: Calculate bound / Calculate reduction; the pills stay short
+    const stepNow = on >= 0 ? `<p class="mx-id-step c-${flow[on][0]}">${({ Bound: 'Calculate the Bound', Reduction: 'Calculate the Reduction' })[flow[on][1]] || flow[on][1]}</p>` : '';
+    idBox.innerHTML = `${stepNow}<p class="mx-id-in"><span class="label">You're in</span> <span class="mx-id-name">${mxName}</span></p>
+      <p class="mx-id-r">${mxR}</p>
+      <p class="mx-id-path">${owner ? `Path: ${owner.path.map(V).join(' → ')}` : 'refer back to it'}</p>
+      <p class="mx-id-role">${role}</p><div class="mx-chips">${chips}</div>`;
+    // Now in keeps the Copy step's black outline, so the card doesn't flicker between them
+    idBox.className = `mx-id ${state}${changed || v.entered != null ? ' changed' : ''}`;
+    // the pop only when you enter a different matrix, not when its status changes
+    if (changed || v.entered != null) { void idBox.offsetWidth; idBox.classList.add('pop'); }
+    // the matrix's name stays under it: Given for C, Parent on the cost step, otherwise Current matrix
+    const tag = mk === 'C' ? ['Given', 'given'] : s.line === 9 ? ['Parent', 'parent'] : ['Current matrix', 'child'];
+    $('mxUnder').innerHTML = `<i class="mv-tag ${tag[1]}">${tag[0]}</i> <span class="mv-nm">${headOf(mk)}</span>`;
+    $('mxR').textContent = rOf(mk);
+    // the parent matrix (Branch step): a subtle zoom with a small bounce on its label and table
+    const mt = $('matrix').querySelector('table');
+    [$('mxUnder'), mt].forEach(e => e && e.classList.remove('pzoom'));
+    if (s.line === 9 && mt) { void mt.offsetWidth; $('mxUnder').classList.add('pzoom'); mt.classList.add('pzoom'); }
+
+    // the math for this step, right under the matrix; an all-∞ row or column shows / and adds nothing
+    // the total stays a blank until the total step (the last iteration of Reduce rows / Reduce columns)
+    const listMins = (a, c, word) => {
+      const done = a.filter(m => m !== null && m !== Infinity), end = ['rowsum', 'colsum'].includes(v.stage);
+      return `${num(c, word)}: ${a.map(m => m === null ? '_' : m === Infinity ? '/' : m).join(' + ')} = <em class="c-${c} ans">${end ? done.reduce((t, m) => t + m, 0) : '_'}</em>`;
+    };
+    const total = a => a.reduce((t, m) => t + (m === null || m === Infinity ? 0 : m), 0);
+    const fx = s.focus != null ? s.nodes[s.focus] : null;
+    const cur = s.cur != null ? s.nodes[s.cur] : null;
+    const fin = typeof v.mx === 'number' ? run.nodes[v.mx] : null, fw = fin && run.work[v.mx];
+    let math = '';
+    if (v.stage === 'intro') math = FX;
+    else if (sum) math = '';
+    else if (v.copyFrom) math = `${mxName} = ${v.copyFrom.k === 'C' ? 'C' : `R(${NV(cur)}, k=${cur.k})`}: copy every value`;
+    else if (v.entered != null) math = `Now in ${mxName} · next: ${v.entered === 'C' ? num('blue', 'reduce rows') : 'set ∞'}`;
+    else if (s.line === 1) math = 'Diagonal = <span class="infg big">∞</span>';
+    else if (v.stage === 'min') {
+      const r = total(v.rowMins), c = total(v.colMins), sub = `<sub>${NV(run.nodes[v.mx])}</sub>`;
+      // the words on top, each value right under its word
+      math = `<span class="mgrid"><b class="c-blue">Row mins</b><i>+</i><b class="c-green">Column mins</b><i>=</i><b class="c-orange">Reduction${sub}</b>
+        <em class="c-blue">${r}</em><i>+</i><em class="c-green">${c}</em><i>=</i><em class="c-orange">${r + c}</em></span>`;
+    }
+    else if (v.stage === 'cost') {
+      const pn = run.nodes[v.peek];
+      math = `<span class="mgrid g3"><b>Matrix ${NV(pn)} [row ${V(pn.city)}][column ${V(fin.city)}]</b><i>=</i><b class="c-pink">${costLabel(fin)}</b>
+        <em>${show(run.work[pn.k].M[pn.city][fin.city])}</em><i>=</i><em class="c-pink">${show(fw.cost)}</em></span>`;
+    }
+    else if (['bound', 'tree'].includes(v.stage)) math = bEq(fin, fw);
+    else if ([2, 12].includes(s.line)) math = listMins(v.rowMins, 'blue', 'Row mins');
+    else if ([3, 13].includes(s.line)) math = listMins(v.colMins, 'green', 'Column mins');
+    else if (s.line === 5) math = `Next = the live node with the lowest ${num('purple', 'bound')} · ties → smaller k`;
+    else if ([6, 7, 8].includes(s.line) && cur) math = `Bound of ${NV(cur)} (k=${cur.k}) = <em class="c-purple ans">${cur.B}</em> · best = ${s.best === Infinity || s.best == null ? '∞' : s.best}`;
+    else if (s.line === 9 && fx) math = `Next: ${V(cur.city)} → ${V(fx.city)}`;
+    else if (s.line === 11 && fx) math = `Set ∞: row ${V(cur.city)}, column ${V(fx.city)}, [${V(fx.city)}][V0]`;
+    else if (s.line === 16) math = `Best tour = <em class="c-green ans">${run.best}</em>`;
+    const wasText = $('mxB').textContent;
+    $('mxB').innerHTML = [].concat(math).map(l => `<span>${l}</span>`).join('');
+    // every answer gets a box in its own color; it fades in left to right on the step where it becomes final
+    $('mxB').querySelectorAll('.mgrid > em:last-child, .beq > .bt:last-child > b').forEach(e => e.classList.add('ans'));
+    // only on the last iteration of its pill (Reduce rows, Reduction, Cost, Bound...), and not when a new pill just repeats the same answer
+    const pillOf = st => { if (!st) return ''; const k = st.view.entered != null ? (st.view.entered === 'C' ? 2 : 11) : st.view.stage ?? st.line, f = flowOf(st); return f[0][1] + ':' + f.findIndex(x => x[2].includes(k)); };
+    const final = pillOf(s) !== pillOf(run.steps[at + 1]) && !(pillOf(prev) !== pillOf(s) && wasText === $('mxB').textContent);
+    // the last iteration of a step: the answer's outline draws itself around it (no fade)
+    if (final) $('mxB').querySelectorAll('.ans').forEach(e => { e.classList.add('traced'); traceBox(e, 0, true); });
+
+    // copy step: parent → new matrix, side by side in the matrix row; a filled tag says which is which
+    const cf = v.copyFrom;
+    if (cf) {
+      const name = (t, cls, k) => `<p class="mv-name"><i class="mv-tag ${cls}">${t}</i> ${headOf(k)}</p>`;
+      $('mxPair').innerHTML = `<div class="mv-from"><div class="mv-t">${cf.k === 'C' ? name('Given', 'given', 'C') : name('Parent', 'parent', cf.k)}${mxTable({ M: cf.M, pick: cf.pick })}<p class="mx-r">${rOf(cf.k)}</p></div>
+          <div class="mv-arrow"><span>copy every value</span><b>→</b></div></div>
+        <div class="mv-into"><div class="mv-t">${name(cf.k === 'C' ? 'Root' : 'New child', 'child', v.mx)}${mxTable({ M: v.M, tight: true })}<p class="mx-r">${rOf(v.mx)}</p></div></div>`;
+    }
+    $('mxWrap').classList.toggle('copying', !!cf);
+    // Copy: every value flies from its cell in the source to the same cell in the new matrix, row by row
+    if (cf && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const from = document.querySelector('.mv-from table'), into = document.querySelector('.mv-into table'), n = v.M.length;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const a = from.rows[i + 1].cells[j + 1], b = into.rows[i + 1].cells[j + 1], ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        const d = (i * n + j) * 45;
+        b.animate([{ transform: `translate(${ra.left - rb.left}px, ${ra.top - rb.top}px)`, opacity: .25 }, { transform: 'none', opacity: 1 }],
+          { duration: 420, delay: d, easing: 'cubic-bezier(.3, .6, .2, 1)', fill: 'backwards' });
+        b.style.setProperty('--p', i * n + j); b.classList.add('land');
+      }
+    }
+    alignMx(); centerMx();
+    // Copy → Now in: the copied matrix and its name slide left into the main spot
+    if (intoWas && v.entered != null && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // the source matrix drops down and fades out fast while the copy slides over it
+      if (fromGhost && fromWas) {
+        fromGhost.classList.add('mv-ghost');
+        Object.assign(fromGhost.style, { position: 'fixed', left: fromWas.left + 'px', top: fromWas.top + 'px', width: fromWas.width + 'px', height: fromWas.height + 'px', margin: 0, pointerEvents: 'none', zIndex: 5 });
+        fromGhost.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+        document.body.appendChild(fromGhost);
+        fromGhost.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(90px)', opacity: 0 }],
+          { duration: 275, easing: 'cubic-bezier(.4, 0, .9, .6)', fill: 'forwards' }).onfinish = () => fromGhost.remove();
+      }
+      // the name, the matrix and R(Vk, k) move as one piece: same slide, same zoom, about the matrix's center
+      const tb = $('matrix').querySelector('table'), td = tb?.querySelector('td');
+      if (td) {
+        const c = td.getBoundingClientRect(), k = intoWas.width / c.width;
+        const rows = [...tb.rows].filter(r => r.querySelector('td')), z = rows[rows.length - 1].querySelectorAll('td')[run.n - 1].getBoundingClientRect();
+        const cx = (c.left + z.right) / 2, cy = (c.top + z.bottom) / 2;
+        // the shift that puts the first cell on a given cell at scale k (the pivot is the matrix's center)
+        const shift = cell => [cell.left - cx - k * (c.left - cx), cell.top - cy - k * (c.top - cy)];
+        const [ax, ay] = shift(intoWas);
+        // one smooth move: the slide eases all the way (no stops, no turning back) while the size stays small,
+        // then the zoom to full size blends in over the second half. Sampled so both curves stay smooth together.
+        const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2, grow = t => { const u = Math.min(1, Math.max(0, (t - .4) / .6)); return u * u * (3 - 2 * u); };
+        const frames = Array.from({ length: 31 }, (_, q) => { const t = q / 30, e = 1 - ease(t); return [t, ax * e, ay * e, k + (1 - k) * grow(t)]; });
+        [$('mxUnder'), tb, $('mxR')].forEach(el => {
+          if (!el) return;
+          const r = el.getBoundingClientRect(), o = `${cx - r.left}px ${cy - r.top}px`;
+          el.animate(frames.map(([offset, x, y, sc]) => ({ offset, transformOrigin: o, transform: `translate(${x}px, ${y}px) scale(${sc})` })),
+            { duration: 1000, easing: 'linear' });
+        });
+      }
+    }
+
+    // summary: the whole tree with the best path, centered, then it slides left for the two buttons
+    $('mxWrap').hidden = sum; $('sumView').hidden = !sum;
+    if (sum) {
+      drawSummary($('sumTree'));
+      // the answer to the problem: the bounds it asked for, then the best tour
+      const ans = cfg.examples[exIndex()].asked.map(k => run.nodes[k]).filter(Boolean)
+        .map(x => `<li>B(${NV(x)}, k=${x.k}) = ${num('purple', x.B)}</li>`).join('');
+      $('sumBest').innerHTML = `<span class="sum-ans-h">Answer</span><ul class="sum-ans">${ans}</ul><span class="sum-tour">Best tour${run.tours.length > 1 ? 's' : ''}: <b>${run.tours.map(t => t.map(V).join(' → ')).join('</b> and <b>')}</b> = ${num('green', run.best)}</span>`;
+      // why each node was explored, pruned or kept: fills the space right of the answer
+      $('sumWhy').innerHTML = [...s.nodes].sort((a, b) => a.k - b.k).map(x => `<li class="st-${x.status}">
+        <p><b>${NV(x)} k=${x.k}</b><span>B = ${x.B ?? '?'}</span><em>${STATUS[x.status]}</em></p><small>${x.why || ''}</small></li>`).join('');
+      // the answer fades in from top to bottom: title, each bound, then the tour
+      [...$('sumBest').querySelectorAll('.sum-ans-h, .sum-ans li, .sum-tour')].forEach((e, i) => e.style.setProperty('--d', i * .18 + 's'));
+      const box = $('sumView'), tw = $('sumTree').parentElement, btns = $('sumBtns');
+      if (prev?.view.stage !== 'summary' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const dx = Math.max(0, (box.clientWidth - tw.offsetWidth) / 2 - (tw.getBoundingClientRect().left - box.getBoundingClientRect().left));
+        tw.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${dx}px)`, offset: .4 }, { transform: 'none' }], { duration: 1300, easing: 'cubic-bezier(.3, .6, .2, 1)' });
+        btns.animate([{ opacity: 0, transform: 'translateX(16px)' }, { opacity: 0, transform: 'translateX(16px)', offset: .7 }, { opacity: 1, transform: 'none' }], { duration: 1500, easing: 'ease-out' });
+      }
+    }
+
+    // side box: whatever this step is about
+    const pop = $('infPop'), best = s.best == null || s.best === Infinity ? '∞' : s.best;
+    const gap = '<i class="rp-gap"></i>';
+    const row = (a, b, c = '', rp = null) => `<li class="${c}">${rp ? `<button class="replay" type="button" data-replay="${rp}" title="Show where this comes from" aria-label="Show where this comes from: ${a.replace(/<[^>]+>/g, '')}">▶</button>` : gap}<b>${a}</b><span>${b}</span></li>`;
+    let popCls = '';
+    if (cf || sum) popCls = '';
+    else if (v.stage === 'intro') {
+      pop.innerHTML = `<div class="flow plan-flow"><span class="c-purple on">Find the root bound</span></div><div class="plan-box"><p class="label">The plan</p><p class="pop-h">Find the bound of the root node</p><ol class="plan">
+        <li><b>Place ∞</b> and copy from the parent node <small>(the root copies C)</small></li>
+        <li><b>Find the <em class="c-orange">Reduction</em>:</b> the min of each <em class="c-blue">row</em> and <em class="c-green">column</em>, then reduce</li>
+        <li><b>Find the <em class="c-pink">cost</em></b> in the parent's matrix at [V<sub>j</sub>][V<sub>i</sub>] <small>(the root's is 0)</small></li>
+        <li><b>The bound:</b> ${FX}</li></ol></div>`;
+      popCls = 'pop-plan';
+    }
+    else if ((s.line === 1 || s.line === 11) && v.entered == null) {
+      // ∞ rules; ▶ flashes that rule's cells in the matrix. Formula names: j = parent, i = current
+      const on = s.line === 11, i = on ? V(v.rows[0]) : 'V<sub>j</sub>', j = on ? V(v.cols[0]) : 'V<sub>i</sub>';
+      pop.dataset.i = v.rows[0] ?? ''; pop.dataset.j = v.cols[0] ?? '';
+      const rule = (hit, a, b, play) => `<li class="${hit ? 'on' : ''}">${play ? `<button class="play" type="button" data-play="${play}" title="Show these cells" aria-label="Show the cells for: ${a.replace(/<[^>]+>/g, '')}">▶</button>` : gap}<div><b>${a}</b><span>${b}</span></div></li>`;
+      pop.innerHTML = `<p class="label"><span class="label-inf">∞</span> rules</p><ul>
+        ${rule(!on, 'Diagonal → ∞', "a city can't visit itself", 'diag')}
+        ${rule(on, `Leave ${i} → row ${i} = ∞`, `you can't leave ${i} again`, on && 'row')}
+        ${rule(on, `Enter ${j} → column ${j} = ∞`, `nothing else can enter ${j}`, on && 'col')}
+        ${rule(on, `[${j}][V0] = ∞`, 'no early trip home', on && 'home')}
+      </ul>${on ? '<p class="pop-note pop-tip">*Refer to the previous iteration or the state space tree for where you left/entered.</p>' : ''}`;
+      popCls = 'pop-rules';
+    }
+    else if (['rowsum', 'colsum'].includes(v.stage)) {
+      const isRow = v.stage === 'rowsum', mins = isRow ? v.rowMins : v.colMins, word = isRow ? 'Row' : 'Column';
+      pop.innerHTML = `<p class="label">${word} mins</p><p class="pop-big">${word} total: <b>${total(mins)}</b></p><p class="pop-subt">Add mins</p><ul class="pop-sub sum">
+        ${mins.map((m, t) => row(`${word} ${V(t)}`, m === Infinity ? '/ all ∞' : m)).join('')}${row('= total', total(mins), 'on')}</ul>`;
+      popCls = isRow ? 'pop-r' : 'pop-c';
+    }
+    else if (v.stage === 'min') {
+      const r = total(v.rowMins), c = total(v.colMins), sub = `<sub>${NV(run.nodes[v.mx])}</sub>`;
+      pop.innerHTML = `<p class="label">Reduction</p><p class="pop-big">Reduction${sub}: <b>${r + c}</b></p><ul class="pop-sub sum">
+        ${row('row mins', r, 'c-blue')}${row('column mins', c, 'c-green')}${row('= reduction', r + c, 'on')}</ul>
+        <p class="pop-note">This is r${sub}. It goes into the bound.</p>`;
+      popCls = 'pop-bound pop-minbox';
+    }
+    else if (v.stage === 'cost') {
+      const p = run.nodes[v.peek];
+      pop.innerHTML = `<p class="mx-id-step c-pink">Calculate the Cost</p><p class="pop-big">${costLabel(fin)}: <b>${show(fw.cost)}</b></p><ol class="plan cost-steps">
+        <li>Look at <b>Matrix ${NV(p)}</b>, the parent's matrix.</li>
+        <li>Go to the parent's row: <b>row ${V(p.city)}</b>${NV(p) === V(p.city) ? '' : ` (${NV(p)} ends at city ${V(p.city)})`}.</li>
+        <li>Go to the column of the node you're visiting: <b>column ${V(fin.city)}</b>${NV(fin) === V(fin.city) ? '' : ` (${NV(fin)} ends at city ${V(fin.city)})`}.</li></ol>
+        <p class="cost-eq"><b class="c-pink">cost</b> = <b>${show(fw.cost)}</b></p>
+        <p class="pop-note">It's one part of the bound:<br> <span class="fx-line">B<sub>i</sub> = B<sub>j</sub> + <b class="c-pink">cost</b> + <em class="c-orange">r<sub>i</sub></em></span></p>
+`;
+      popCls = 'pop-cost';
+    }
+    else if (v.stage === 'bound') {
+      // ▶ replays where each number came from, right here, then the step goes back to how it was
+      const x = fin, w = fw, k = v.mx, root = x.parent == null;
+      pop.innerHTML = `<p class="label">Bound</p><p class="pop-big">${NV(x)} Bound: <b>${x.B}</b></p><ul class="pop-sub sum">
+        ${row(`B<sub>${root ? 'parent' : NV(run.nodes[x.parent])}</sub>`, w.Bp, '', 'bparent')}${row(costLabel(x), show(w.cost), 'c-pink', 'cost')}
+        ${row(`Reduction<sub>${NV(x)}</sub>`, w.rows + w.cols, 'c-orange', 'red')}${row('= Bound', x.B, 'on')}</ul>
+        ${root ? '<p class="pop-note">The root has no parent: cost = 0 and B<sub>parent</sub> = 0.</p>' : ''}
+        <p class="pop-note">${x.B} vs best ${best}: ${best === '∞' || x.B < s.best ? 'could still beat it, so it goes in the tree as a live node' : x.B === s.best ? 'ties it, so it stays live: it could be another best tour' : 'can never beat the best tour'}</p>`;
+      // one level of the next iteration's tree: the parent and its children so far, this node among them
+      const nx = run.steps.slice(at + 1).find(t => t.view.stage === 'tree');
+      if (nx) pop.insertAdjacentHTML('beforeend', levelTree(nx, x));
+      popCls = 'pop-bound';
+      // the total: purple, then a circle draws itself around it, clockwise from the top
+      requestAnimationFrame(() => circleMark(pop.querySelector('.pop-sub.sum li.on > span')));
+    }
+    else if ([2, 3, 12, 13].includes(s.line) && v.hl) {
+      // reducing: show the subtraction for the row or column being reduced
+      const isRow = v.axis === 'row', mins = isRow ? v.rowMins : v.colMins, word = isRow ? 'Row' : 'Column';
+      // one row or column per step: min 0 shows "x − 0 = x"; an all-∞ line just shows /
+      const k = v.hl[0], m = mins[k], strike = v.strike || {};
+      const items = v.M.map((_, t) => {
+        const r = isRow ? k : t, c = isRow ? t : k, key = r + ',' + c, x = v.M[r][c];
+        // the original list: the cell's column (or row) name, x − min = y, and ∞ cells say "∞ stays ∞"
+        return x === Infinity ? `<li><b>${V(isRow ? c : r)}</b><span>∞ stays ∞</span></li>`
+          : `<li class="on"><b>${V(isRow ? c : r)}</b><span>${key in strike ? strike[key] : x} − ${m} = ${show(x)}</span></li>`;
+      }).join('');
+      pop.innerHTML = `<p class="label">${m > 0 && m !== Infinity ? 'Subtract the min' : 'Nothing to subtract'}</p><p class="pop-big">${isRow ? 'Row' : 'Col'} ${V(k)} Min: <b>${m === Infinity ? '/' : m}</b></p><p class="pop-subt">${m === Infinity ? 'All ∞: write /' : 'Subtract by min'}</p><ul class="pop-sub">${items}</ul>`;
+      popCls = isRow ? 'pop-r' : 'pop-c';
+    } else if (s.nodes.length && !['rowsum', 'colsum'].includes(v.stage)) {
+      // the tree as it stands, with a one-line caption. Nodes keep their elements, so colors ease between steps
+      const node = cur;
+      let cap = {
+        5: `Choose the lowest bound: ${s.stack.join(', ')}`,
+        6: node && `Lowest bound: ${NV(node)} (k=${node.k}): B = ${node.B}`,
+        7: node && (s.nodes.some(x => x.status === 'pruned') ? `${node.B} > best ${best}: prune every live node and stop` : node.B === s.best ? `${node.B} = best ${best}: a tie, keep going` : `${node.B} < best ${best}: keep going`),
+        8: node && (node.status === 'solution' ? `Every city visited: tour = ${node.B}, the new best` : `${node.path.length} of ${run.n} cities: branch`),
+        9: fx && `Next: ${V(cur.city)} → ${V(fx.city)}, the dotted ${NV(fx)} (k=${fx.k})`,
+        16: `Best tour = ${s.best}`,
+      }[s.line] || s.output || '';
+      if (v.stage === 'tree') cap = `${NV(fin)} (k=${fin.k}) joins the tree with B = ${fin.B}`;
+      if (v.entered != null) cap = `Now in ${mxName}`;
+      if (!pop.classList.contains('pop-tree') || !$('miniTree'))
+        pop.innerHTML = '<p class="label">State-space tree</p><p class="mini-cap"></p><div class="bbtree mini" id="miniTree"></div>';
+      const capEl = pop.querySelector('.mini-cap'), top = v.entered != null;
+      capEl.className = 'mini-cap' + (top ? ' top' : ''); capEl.innerHTML = cap;
+      if (top) $('miniTree').before(capEl); else $('miniTree').after(capEl);
+      drawTree($('miniTree'), s, true);
+      popCls = 'pop-tree';
+    }
+    pop.className = popCls ? 'inf-pop show ' + popCls : 'inf-pop';
+    // the cost cell in the parent's matrix: its border traces itself in, like the new tree node
+    if (v.stage === 'cost' && prev?.view.stage !== 'cost') { const td = $('mxWrap').querySelector('td.pick'); if (td) traceBox(td, -1, true); }
+    if (popCls === 'pop-tree' && v.stage === 'tree' && prev?.view.stage !== 'tree') { const nd = $('miniTree').querySelector('.bnode.upd'); if (nd) traceBox(nd); }
+
+    // every node's matrix, in k order; slots are fixed from the start. Click a card for its operations.
+    const asked = cfg.examples[exIndex()].asked;
+    $('work').innerHTML = `<div class="wcard base"><p class="w-title"><b>Base C</b></p>
+        <p class="w-path">refer back to this<span class="w-st">given</span></p>${mxTable({ M: run.C, tight: true }, 'mx sm')}<p class="w-f">Diagonal = ∞</p></div>` + run.nodes.map(fin => {
+      const x = s.nodes[fin.k], w = run.work[fin.k], done = x && x.B !== null;
+      const c = ['wcard', done ? x.status : x ? 'new' : 'ghost'];
+      if (x && (s.cur === x.k || s.focus === x.k)) c.push('current');
+      const f = !done ? 'B = ?' : fin.k === 0
+        ? `B = 0 + 0 + (${num('blue', w.rows)} + ${num('green', w.cols)}) = ${num('purple', x.B)}`
+        : `B = ${w.Bp} + ${num('pink', show(w.cost))} + (${num('blue', w.rows)} + ${num('green', w.cols)}) = ${num('purple', x.B)}`;
+      const open = done ? ` role="button" tabindex="0" data-k="${fin.k}" title="Show every step for this matrix"` : '';
+      return `<div class="${c.join(' ')}"${open}>
+        <p class="w-title"><b>Matrix ${NV(fin)} k=${fin.k}</b>${asked.includes(fin.k) ? '<span class="w-ask">asked</span>' : ''}</p>
+        <p class="w-path">${fin.path.map(V).join(' → ')}<span class="w-st">${x ? STATUS[done ? x.status : 'new'] : ''}</span></p>
+        ${mxTable(done ? { M: w.M, rowMins: w.rowMins, colMins: w.colMins, set: w.fresh } : { M: w.M, blank: true }, 'mx sm')}
+        <p class="w-f">${f}</p>${done ? '<p class="w-open">Show steps ↗</p>' : ''}
+      </div>`;
+    }).join('');
+
+    const curCard = $('work').querySelector('.wcard.current');
+    if (curCard) keepVisible(curCard, $('rightWork'), true);
+
+    // full tree, drawn from the start
+    drawTree($('tree'), s);
+
+    // rules, then the reason behind every node made so far
+    document.querySelectorAll('#treeRules li').forEach((li, i) => li.classList.toggle('on', TREE_RULES[i][3](s)));
+    const nowWhy = { alive: x => `<span class="w-why"><b>Waiting:</b> B = ${x.B}</span><span class="w-so">→ picked once it's the lowest B left</span>`, new: () => '<span class="w-why"><b>Now:</b> computing its B</span>' };
+    $('why').innerHTML = [...s.nodes].sort((a, b) => a.k - b.k).map(x => `<li class="st-${x.status}${s.cur === x.k || s.focus === x.k ? ' on' : ''}">
+      <p><b>${NV(x)} k=${x.k}</b><span>B = ${x.B ?? '?'}</span><em>${STATUS[x.status]}</em></p>
+      <small>${x.why || nowWhy[x.status]?.(x) || ''}</small></li>`).join('');
+    ownGate();
+  },
+});
+$('work').addEventListener('click', e => { const c = e.target.closest('[data-k]'); if (c) openWork(+c.dataset.k); });
+$('work').addEventListener('keydown', e => { const c = e.target.closest('[data-k]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); openWork(+c.dataset.k); } });
+$('workDialog').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$('allDialog').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$('allMx').onclick = () => openAll('mx');
+$('allFx').onclick = () => openAll('fx');
+$('infPop').addEventListener('click', e => {
+  const b = e.target.closest('[data-replay]'), p = e.target.closest('[data-play]');
+  if (b) b.classList.contains('on') ? stopReplay() : replayBound(b.dataset.replay, b);
+  if (p) playRule(p.dataset.play);
+});
+</script>
+</body>
+</html>

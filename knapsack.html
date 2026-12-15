@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0/1 Knapsack (Branch &amp; Bound)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,400&family=Inter:wght@400..700&display=swap" rel="stylesheet">
+<script src="theme.js?v=1797271634"></script>
+<link rel="stylesheet" href="styles.css?v=1797271634">
+</head>
+<body>
+<script src="code.js?v=1797271634"></script>
+<script src="player.js?v=1797271634"></script>
+<script src="algos/knapsack.js?v=1797271634"></script>
+<script>
+const { PSEUDO, buildSteps, num } = ALGOS.knapsack;
+const money = x => '$' + num(x);
+
+// What to do, in the order you'd write it on the exam (the notebook's worked example). "lines" = pseudocode lines.
+const RECIPE = [
+  { grp: 'Start' },
+  { c: 'gray', text: 'Keep the items in the given order.', lines: [1] },
+  { c: 'gray', text: 'Root <b>A = {}</b>. Upper_bound = $0.', lines: [2] },
+  { grp: 'Every round' },
+  { c: 'gray', text: 'Explore the live node with the highest <em class="c-blue">Bound</em>.', lines: [3, 4] },
+  { c: 'green', text: 'Every item decided? A <em class="c-green">feasible solution</em>.', lines: [5] },
+  { c: 'pink', text: '<em class="c-pink">Branch</em>: include, then exclude the next item.', lines: [6, 7] },
+  { c: 'red', text: 'Over W? <em class="c-red">✗ Prune</em> (infeasible). No Bound or Cost.', lines: [8] },
+  { c: 'blue', text: '<em class="c-blue">Bound</em> = profit + whole items, in order, until one doesn\'t fit.', lines: [9] },
+  { c: 'purple', text: '<em class="c-purple">Cost</em> = Bound + (W − Σw) · p/w of that item.', lines: [10] },
+  { c: 'green', text: 'Update Tree <em class="c-green">Upper_bound</em> and Upper_cost.', lines: [11] },
+  { c: 'gray', text: '<b>Rules table</b> on the two children: explore, keep alive or prune.', lines: [12] },
+  { c: 'red', text: '<em class="c-red">Prune</em> every node whose Cost can\'t beat Upper_bound.', lines: [13] },
+  { grp: 'End' },
+  { c: 'green', text: 'Answer: Upper_bound and its items.', lines: [14] },
+];
+// the notebook's rules table: Ni vs Nj
+const RULES_TABLE = [
+  ['Bound<sub>i</sub> &gt; Bound<sub>j</sub> and Cost<sub>i</sub> &gt; Cost<sub>j</sub>', 'Explore', 'Prune'],
+  ['Bound<sub>i</sub> &gt; Bound<sub>j</sub> and Cost<sub>i</sub> &lt; Cost<sub>j</sub>', 'Explore', 'Keep alive'],
+  ['Bound<sub>i</sub> &lt; Bound<sub>j</sub> and Cost<sub>i</sub> &lt; Cost<sub>j</sub>', 'Prune', 'Explore'],
+  ['Bound<sub>i</sub> &lt; Bound<sub>j</sub> and Cost<sub>i</sub> &gt; Cost<sub>j</sub>', 'Keep alive', 'Explore'],
+];
+const verdictCls = v => v === 'Explore' ? 'c-blue' : v === 'Prune' ? 'c-red' : 'c-purple';
+const SHORT = ['B<sub>i</sub> &gt; B<sub>j</sub>, C<sub>i</sub> &gt; C<sub>j</sub>', 'B<sub>i</sub> &gt; B<sub>j</sub>, C<sub>i</sub> &lt; C<sub>j</sub>', 'B<sub>i</sub> &lt; B<sub>j</sub>, C<sub>i</sub> &lt; C<sub>j</sub>', 'B<sub>i</sub> &lt; B<sub>j</sub>, C<sub>i</sub> &gt; C<sub>j</sub>'];
+const rulesTable = (row = -1, ni = 'N<sub>i</sub>', nj = 'N<sub>j</sub>', short = false) => `<table class="tbl rules-t"><tr><th>${short ? 'B = Bound, C = Cost' : 'Condition'}</th><th>${ni}</th><th>${nj}</th></tr>${RULES_TABLE.map(([c, a, b], i) =>
+  `<tr class="${i === row ? 'on' : ''}"><td>${short ? SHORT[i] : c}</td><td class="${verdictCls(a)}">${a}</td><td class="${verdictCls(b)}">${b}</td></tr>`).join('')}</table>`;
+
+const EXAMPLES = [
+  ['Example 1', [[4, 32], [7, 56], [5, 40], [3, 27]], 10, 'Keeps one node alive, then comes back for it.'],
+  ['Example 2', [[5, 55], [2, 16], [7, 56], [4, 40]], 11, 'A first feasible packing gets beaten later.'],
+  ['Example 3', [[2, 20], [8, 80], [2, 10], [5, 40]], 16, 'Two close branches; the rules table settles them.'],
+].map(([name, list, W, desc]) => ({
+  name, data: { items: list.map(([w, p]) => ({ w, p })), W },
+  question: `A knapsack holds at most <b>W = ${W}</b>. Using Branch and Bound (least cost) with Bound and Cost, find the <b>max profit</b> and the <b>items</b> that make it.`,
+  desc: `W = ${W}. ${desc}`,
+}));
+
+// pills along the top: where this step sits in the round
+const FLOWS = {
+  start: [['ink', 'Problem', [1]], ['ink', 'Root A = {}', [2]]],
+  pick: [['ink', 'Pick highest Bound', [3, 4]], ['green', 'Feasible?', [5]]],
+  child: [['pink', 'Branch', [6, 7]], ['red', 'Fits in W?', [8]], ['blue', 'Bound', [9]], ['purple', 'Cost', [10]], ['green', 'Upper bounds', [11]]],
+  compare: [['ink', 'Rules table', [12]], ['red', 'Prune', [13]]],
+  done: [['green', 'Answer', [14]]],
+};
+const flowOf = line => line <= 2 ? FLOWS.start : line <= 5 ? FLOWS.pick : line <= 11 ? FLOWS.child : line <= 13 ? FLOWS.compare : FLOWS.done;
+const STATUS = { alive: 'live', explored: 'explored', pruned: 'pruned', heavy: 'infeasible', solution: 'feasible', new: 'computing' };
+
+// the tree's shape from the finished run, so nodes never move; x = leaf order, y = level
+function layout(r) {
+  const kids = id => r.nodes.filter(x => x.parent === id).sort((a, b) => a.id - b.id);
+  const pos = {}; let leaf = 0;
+  const place = x => { const c = kids(x.id); c.forEach(place);
+    pos[x.id] = { x: c.length ? c.reduce((s, y) => s + pos[y.id].x, 0) / c.length : leaf++, y: x.level }; };
+  place(r.nodes[0]);
+  Object.values(pos).forEach(p => { p.x = (p.x + 0.5) / leaf * 100; });
+  return { pos, leaves: leaf };
+}
+function drawTree(el, s, big = false) {
+  const { pos, leaves } = run.layout, mini = big === 'mini', mid = big === 'mid' || mini, ROW = mini ? 46 : mid ? 54 : big ? 78 : 64, NH = mini ? 34 : mid ? 44 : big ? 44 : 36;
+  const byId = Object.fromEntries(s.nodes.map(x => [x.id, x]));
+  el.style.minWidth = mini ? '' : leaves * (mid ? 36 : big ? 84 : 66) + 'px'; // the mini tree always fits its box
+  el.style.height = (mini ? Math.max(...s.nodes.map(x => pos[x.id].y)) : run.n) * ROW + NH + 'px';
+  const lines = run.nodes.filter(x => x.parent !== null && (!mini || byId[x.id])).map(x => {
+    const a = pos[x.parent], b = pos[x.id], made = !!byId[x.id];
+    return `<line class="${made ? 'on' : ''}" x1="${a.x}%" y1="${a.y * ROW + NH}" x2="${b.x}%" y2="${b.y * ROW}"/>`
+      + (made ? `<text x="${(a.x + b.x) / 2 + (x.choice === 'in' ? -1.6 : 1.6)}%" y="${(a.y * ROW + NH + b.y * ROW) / 2 + 4}">${x.choice === 'in' ? '+' : '−'}${x.item}</text>` : '');
+  }).join('');
+  const boxes = run.nodes.map(g => {
+    const p = pos[g.id], x = byId[g.id], at = `left:${p.x}%;top:${p.y * ROW}px`;
+    if (!x) return mini ? '' : `<div class="bnode ghost" style="${at}"><b>${g.name}</b></div>`;
+    const c = [x.status];
+    if (s.cur === x.id) c.push('current');
+    if (s.focus === x.id) c.push('focus');
+    // red = the parent: on Prune, the node just expanded (its new children came this round); otherwise the parent of the node you're in
+    if (big === 'mini' && (s.line === 13 ? s.cur === x.id : byId[s.cur]?.parent === x.id)) c.push('par');
+    const body = x.status === 'heavy' ? (mid ? `<span>${x.weight}</span><span>&gt; W</span>` : `<span>${x.weight} &gt; W</span>`)
+      : x.id === 0 ? '<span>{}</span>' : x.B === null ? '<span>?</span>'
+      : mini ? `<span class="c-blue">${num(x.B)}</span>` : mid ? `<span class="c-blue">${num(x.B)}</span><span class="c-purple">${num(x.C)}</span>` : `<span>${num(x.B)} · ${num(x.C)}</span>`;
+    return `<div class="bnode ${c.join(' ')}" data-id="${g.id}" style="${at}">${['pruned', 'heavy'].includes(x.status) ? '<i class="x">✗</i>' : ''}<b>${x.name}</b>${body}</div>`;
+  }).join('');
+  el.innerHTML = `<svg aria-hidden="true">${lines}</svg>${boxes}`;
+}
+
+// the dashed calculations box under the items stretches from the Steps card to the Work box
+function fitMxB() {
+  const b = $('mxB'), wrap = $('mxWrap');
+  if (!b || !wrap) return;
+  holdHeight(wrap.closest('.mx-card'));
+  b.style.margin = b.style.padding = '';
+  const cols = getComputedStyle(wrap).gridTemplateColumns.split(' ').map(parseFloat);
+  if (cols.length < 3 || getComputedStyle(b).display === 'none') return;
+  const gap = parseFloat(getComputedStyle(wrap).columnGap) || 0, l = cols[0] + gap, r = cols[2] + gap, pad = parseFloat(getComputedStyle(b).paddingLeft) || 0;
+  b.style.marginLeft = -l + 'px'; b.style.marginRight = -r + 'px';
+  b.style.paddingLeft = pad + l + 'px'; b.style.paddingRight = pad + r + 'px';
+  const ws = getComputedStyle(wrap), line = wrap.getBoundingClientRect().top + (parseFloat(ws.getPropertyValue('--hd')) || 0) + (parseFloat(ws.getPropertyValue('--box-h')) || 0);
+  const top = b.getBoundingClientRect().top, low = Math.max(line, ...['mxId', 'infPop'].map(id => {
+    const el = $(id); return el && el.offsetParent && getComputedStyle(el).visibility !== 'hidden' ? el.getBoundingClientRect().bottom : 0; }));
+  if (low + 30 > top) b.style.marginTop = (parseFloat(getComputedStyle(b).marginTop) + low + 30 - top) + 'px';
+}
+addEventListener('resize', fitMxB);
+
+startPlayer({
+  title: '0/1 Knapsack',
+  tag: 'Branch &amp; bound',
+  pseudo: PSEUDO,
+  code: LISTINGS.knapsack,
+  stackLabel: 'Live nodes (highest Bound first)',
+  examples: EXAMPLES,
+  hideList: true,
+  build(data) { const r = buildSteps(data); r.layout = layout(r); return r; },
+  problem: (ex, r) => `
+    <div class="prob-text"><p class="title">Problem</p><p>${ex.question}</p></div>
+    <div class="prob-mx"><p class="mx-title">Items · W = ${r.W}</p><table class="ks-prob"><tr><th>Item</th>${r.items.map(it => `<th>${it.label}</th>`).join('')}</tr>
+      <tr><th>w</th>${r.items.map(it => `<td>${it.w}</td>`).join('')}</tr><tr><th>p</th>${r.items.map(it => `<td>${it.p}</td>`).join('')}</tr></table></div>`,
+  overview(r, s) {
+    const path = x => x.pick.map((t, i) => (t ? '+' : '−') + r.items[i].label).join(' ') || '{}';
+    const rows = [...s.nodes].map(x => `<tr class="${s.cur === x.id || s.focus === x.id ? 'on' : ''}"><td>${x.name}</td><td>${path(x)}</td><td>${x.B === null ? '—' : num(x.B)}</td><td>${x.C === null ? '—' : num(x.C)}</td><td class="st-${x.status}">${STATUS[x.status]}</td></tr>`).join('');
+    return `<p class="ov-note">Every node created so far. + means the item is included, − excluded.</p>
+      <table class="tbl"><tr><th>Node</th><th>Items</th><th>Bound</th><th>Cost</th><th>Status</th></tr>${rows}</table>
+      <p class="ov-note" style="margin-top:12px">Tree Upper_bound: <b>${money(s.best)}</b> · Upper_cost: <b>${money(s.upCost)}</b></p>`;
+  },
+
+  formulas: `
+    <div class="formulas">
+      <section class="fx">
+        <p class="fx-title">Bound of a node</p>
+        <p class="fx-main"><em class="c-blue">Bound</em> = profit of the items in + whole items, in order, until one doesn't fit</p>
+        <p class="fx-say">Items stay in the given order. Stop at the first item that would overload the bag. No fractions: it's a packing you could really carry.</p>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Cost of a node</p>
+        <p class="fx-main"><em class="c-purple">Cost</em> = <em class="c-blue">Bound</em> + (W − Σw) · p<sub>i</sub>/w<sub>i</sub></p>
+        <dl class="fx-terms">
+          <dt>Σw</dt><dd>weight counted in the Bound</dd>
+          <dt>i</dt><dd>the first item that doesn't fit whole</dd>
+          <dt>Σw = W, or no item left</dt><dd><em class="c-purple">Cost</em> = <em class="c-blue">Bound</em></dd>
+        </dl>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Rules table (N<sub>i</sub> vs N<sub>j</sub>)</p>
+        ${rulesTable()}
+        <p class="fx-say">The higher Bound is explored. The other: lower Cost too → prune; higher Cost → keep alive.</p>
+      </section>
+      <section class="fx">
+        <p class="fx-title">Tree Upper_bound and Upper_cost</p>
+        <p class="fx-main"><em class="c-green">Upper_bound</em> = the highest Bound so far (a real packing)</p>
+        <p class="fx-main">Upper_cost = the highest Cost so far</p>
+        <p class="fx-say">A node whose Cost can't beat Upper_bound is pruned. Over W: infeasible, pruned with no Bound or Cost.</p>
+      </section>
+    </div>`,
+  guide: `
+    <div class="steps-pane">
+      <section>
+        <p class="label" style="margin-bottom:8px">What to do, step by step</p>
+        <ol class="recipe" id="recipe">${RECIPE.map((s, i) => s.grp ? `<li class="grp">${s.grp}</li>` : `<li class="st c-${s.c}" data-i="${i}"><span>${s.text}</span></li>`).join('')}</ol>
+      </section>
+      <section>
+        <p class="label" style="margin-bottom:8px">Rules table</p>
+        ${rulesTable()}
+        <p class="mnemonic"><b>Mnemonic:</b> Bound is what you can carry, Cost is what you could dream of. Explore the best carry; keep a dreamer alive only if it dreams bigger.</p>
+      </section>
+    </div>`,
+  sections: `
+    <section class="card mx-card ks-card">
+      <div class="sec-head">
+        <p class="title" id="mxLabel">Knapsack</p>
+        <ul class="legend">
+          <li><i class="l-sol"></i>Item in</li>
+          <li><i class="l-exp"></i>Whole: in Bound</li>
+          <li><i class="l-purple"></i>Fraction: only in Cost</li>
+          <li><i class="l-pink"></i>Branch</li>
+          <li><i class="l-prune"></i>Pruned</li>
+        </ul>
+      </div>
+      <div class="flow" id="flow"></div>
+      <div class="mx-wrap" id="mxWrap">
+        <div class="mx-id" id="mxId"></div>
+        <div class="mx-mid"><p class="mv-name mx-under al" id="mxUnder"></p><div id="items"></div><div class="scroll-x ks-mid" id="midBox" hidden><div class="bbtree sm ks mid" id="midTree"></div></div><p class="mx-b" id="mxB"></p></div>
+        <aside class="inf-pop" id="infPop"></aside>
+      </div>
+      <div class="sum-view" id="sumView" hidden>
+        <div class="sum-tree"><div class="bbtree sum ks" id="sumTree"></div></div>
+        <div class="sum-btns"><p class="sum-best" id="sumBest"></p></div>
+      </div>
+    </section>`,
+  right: `
+    <div class="right-work" id="rightWork">
+      <div class="sec-head"><p class="title">Work: Upper bounds</p></div>
+      <div class="ub-row" id="ubRow"></div>
+      <p class="label tree-h">Live nodes (highest Bound first)</p>
+      <ol class="live-list" id="liveList"></ol>
+      <p class="label tree-h">Rules table</p>
+      <div id="rulesSide"></div>
+    </div>
+    <div class="right-tree">
+      <div class="sec-head">
+        <p class="title">State-space tree</p>
+        <ul class="legend">
+          <li><i class="l-pink"></i>Computing</li>
+          <li><i class="l-exp"></i>Explored</li>
+          <li><i class="l-prune"></i>Pruned</li>
+          <li><i class="l-sol"></i>Feasible</li>
+        </ul>
+      </div>
+      <div class="scroll-x tree-box"><div class="bbtree sm ks" id="tree"></div></div>
+      <p class="label tree-h">Why each node</p><ol class="why" id="why"></ol>
+    </div>`,
+  render(s) {
+    requestAnimationFrame(fitMxB);
+    document.querySelectorAll('#recipe .st').forEach(li => li.classList.toggle('on', RECIPE[li.dataset.i].lines.includes(s.line)));
+    markNow(RECIPE, s.line);
+
+    const W = run.W, items = run.items, prev = run.steps[at - 1];
+    const byId = Object.fromEntries(s.nodes.map(x => [x.id, x]));
+    const nextLive = s.nodes.filter(x => x.status === 'alive').sort((a, b) => b.B - a.B || b.C - a.C || a.k - b.k)[0];
+    const showId = s.line === 12 && s.rule ? s.rule.hi : s.line === 13 && nextLive ? nextLive.id : s.focus ?? s.cur ?? 0;
+    const node = byId[showId] || s.nodes[0] || { id: 0, name: 'A', level: 0, pick: [], weight: 0, profit: 0, B: null, C: null, status: 'alive' };
+    const parent = node.parent != null ? byId[node.parent] : null;
+    const NN = x => `<b>Node ${x.name}</b>`;
+    const done = s.line === 14;
+
+    // pills
+    const flow = flowOf(s.line), on = flow.findIndex(f => f[2].includes(s.line));
+    $('flow').innerHTML = flow.map(([c, t], i) => `<span class="c-${c} ${i < on ? 'past' : i === on ? 'on' : ''}">${i < on ? '✓ ' : ''}${t}</span>`).join('<i>→</i>');
+    const step = flow[on] || flow[0];
+    $('mxLabel').textContent = done ? 'The whole search' : s.line === 13 ? 'Prune: update the tree' : s.line <= 2 ? 'The knapsack' : `Node ${node.name}${node.id === 0 ? ' = {}' : ''}`;
+
+    // summary: the whole tree and the answer, fading in top to bottom
+    $('mxWrap').hidden = done; $('sumView').hidden = !done;
+    if (done) {
+      drawTree($('sumTree'), s, true);
+      const sol = s.nodes.find(x => x.status === 'solution');
+      $('sumBest').innerHTML = `<span class="sum-ans-h">Answer</span><ul class="sum-ans"><li>Max profit = <b class="c-green">${money(run.best)}</b></li><li>Items {${run.chosen.join(', ')}}</li>${sol ? `<li>Node ${sol.name}: Bound = Cost = ${num(sol.B)}</li>` : ''}</ul>`
+        + `<span class="sum-tour">Weight ${run.chosen.reduce((t, l) => t + items[l - 1].w, 0)} / ${W}kg</span>`;
+      [...$('sumBest').querySelectorAll('.sum-ans-h, .sum-ans li, .sum-tour')].forEach((e, i) => e.style.setProperty('--d', i * .18 + 's'));
+    }
+
+    // left: Steps card, the story of this step
+    const choiceText = x => x.id === 0 ? 'nothing chosen yet' : `item ${x.item} ${x.choice === 'in' ? 'included' : 'excluded'}`;
+    const role = {
+      1: `We're given ${items.length} items and a knapsack that holds W = ${W}. The items stay in this order.`,
+      2: `We start at ${NN(node)}, the empty set {}: nothing chosen yet. Upper_bound starts at $0.`,
+      3: 'We pick which live node to explore next: the one with the highest Bound.',
+      4: `${NN(node)} has the highest Bound, so we explore it.`,
+      5: `${NN(node)} has decided every item: it's a feasible solution.`,
+      6: `We're making ${NN(node)} from its parent, ${parent ? NN(parent) : ''}: ${choiceText(node)}.`,
+      7: `${NN(node)} adds up its weight and profit from ${parent ? NN(parent) : 'its parent'}.`,
+      8: node.status === 'heavy' ? `${NN(node)} is over W = ${W}: infeasible, so it's pruned. No Bound or Cost.` : `Does ${NN(node)} fit? Σw = ${node.weight} vs W = ${W}.`,
+      9: `For ${NN(node)}'s Bound, add whole items in order until one doesn't fit.`,
+      10: `${NN(node)}'s Cost: its Bound plus a fraction of the first item that doesn't fit.`,
+      11: `Update the tree's Upper_bound and Upper_cost with ${NN(node)}.`,
+      12: 'Compare the two children with the rules table.',
+      13: 'Prune every node whose Cost can\'t beat Upper_bound.',
+      14: `Done: ${money(run.best)} with items {${run.chosen.join(', ')}}.`,
+    }[s.line];
+    const pathTo = x => { const a = []; for (let y = x; y; y = y.parent != null ? byId[y.parent] : null) a.unshift(y.name); return a.join(' → '); };
+    const picks = node.pick.map((t, i) => (t ? '+' : '−') + items[i].label).join(' ') || '{}';
+    const chip = { alive: 'final', explored: 'final', solution: 'final', new: 'building', pruned: 'back', heavy: 'back' }[node.status] || 'given';
+    $('mxId').className = 'mx-id';
+    $('mxId').innerHTML = `<p class="mx-id-step c-${step[0]}">${step[1]}</p>
+      <p class="mx-id-in"><span class="label">You're in</span> <span class="mx-id-name">Node ${node.name}</span></p>
+      <p class="mx-id-r">${picks}</p><p class="mx-id-path">Path: ${pathTo(node)}</p>
+      <p class="mx-id-role">${role}</p><div class="mx-chips"><span class="mx-chip ${chip}">${STATUS[node.status] || ''}</span></div>`;
+
+    // middle: the items as this node sees them, then the bag
+    const showFill = node.B !== null && s.line !== 8 && !(s.focus === node.id && s.line < 9);
+    const fill = showFill ? node.fill : null, showFrac = !!fill && (s.focus !== node.id || s.line >= 10);
+    const state = i => i < node.level ? (node.pick[i] ? 'in' : 'out')
+      : !fill ? 'open' : fill.taken.includes(i) ? 'whole' : fill.cut === i ? (showFrac ? 'frac' : 'stop') : 'rest';
+    const word = (st, it) => ({
+      in: 'in', out: 'out', open: '—', rest: '—',
+      whole: 'whole → Bound', stop: 'doesn\'t fit: stop',
+      frac: `${fill?.fracW}/${it.w} of it → Cost +${num(fill?.frac ?? 0)}`,
+    })[st];
+    const tag = s.focus === node.id ? ['New child', 'child'] : node.id === 0 ? ['Root', 'given'] : ['Current node', 'child'];
+    $('mxUnder').innerHTML = `<i class="mv-tag ${tag[1]}">${tag[0]}</i> Node ${node.name}`;
+    const segs = [], add = (w, cls) => segs.push(`<i class="${cls}" style="width:${w / Math.max(W, node.weight) * 100}%"></i>`);
+    items.forEach((it, i) => { if (state(i) === 'in') add(it.w, 'in'); });
+    if (fill) { fill.taken.forEach(i => add(items[i].w, 'whole')); if (showFrac && fill.cut !== null) add(fill.fracW, 'frac'); }
+    const used = node.weight + (fill ? fill.taken.reduce((t, i) => t + items[i].w, 0) : 0);
+    $('items').innerHTML = `<table class="ks-items"><tr><th>Item</th><th>w</th><th>p</th><th>p/w</th><th>Node ${node.name}</th></tr>${items.map((it, i) => {
+      const st = state(i);
+      return `<tr class="ks-${st}"><th>${it.label}</th><td>${it.w}</td><td>${it.p}</td><td>${num(it.r)}</td><td><span class="ks-chip ${st}">${word(st, it)}</span></td></tr>`;
+    }).join('')}</table>
+      <div class="ks-bag${node.weight > W ? ' over' : ''}"><div class="ks-bar">${segs.join('')}${node.weight > W ? `<b class="ks-w" style="left:${W / node.weight * 100}%"></b>` : ''}</div>
+        <p class="mx-r">${node.weight > W ? `Σw = ${node.weight} > W = ${W}` : `Σw = ${fill ? used : node.weight} / ${W}kg${showFrac && fill.cut !== null ? ` + ${fill.fracW}kg of item ${items[fill.cut].label}` : ''}`}</p></div>`;
+
+    // Prune step: the tree takes the items' place, showing what this round changed.
+    // New nodes get the red trace; nodes cut this round get their ✗ popped in after it.
+    $('items').hidden = false; $('midBox').hidden = true;
+    // both the same height, so Calculations never moves when the tree swaps in
+    $('items').style.minHeight = $('midBox').style.minHeight = run.n * 54 + 44 + 4 + 'px';
+    const markRound = () => {
+      let k = at - 1; while (k > 0 && run.steps[k].line !== 13) k--;
+      const was = Object.fromEntries(run.steps[k].nodes.map(x => [x.id, x.status]));
+      s.nodes.forEach(x => {
+        const el = $('wTree').querySelector(`[data-id="${x.id}"]`);
+        if (!el) return;
+        if (!(x.id in was)) { el.classList.add('upd'); requestAnimationFrame(() => traceBox(el)); }
+        if (['pruned', 'heavy'].includes(x.status) && was[x.id] !== x.status) el.classList.add('cut');
+      });
+    }
+
+    // right: Work box for this step
+    const pop = $('infPop'), sum = (rows, total) => `<ul class="pop-sub sum">${rows.map(([l, v, c = '']) => `<li class="${c}"><b>${l}</b><span>${v}</span></li>`).join('')}${total ? `<li class="on ${total[2] || ''}"><b>${total[0]}</b><span>${total[1]}</span></li>` : ''}</ul>`;
+    const liveNow = s.nodes.filter(x => x.status === 'alive').sort((a, b) => b.B - a.B || b.C - a.C || a.k - b.k);
+    const rule = s.rule && { hi: byId[s.rule.hi], lo: byId[s.rule.lo], keep: s.rule.keep };
+    const oldUB = prev ? prev.best : 0, oldUC = prev ? prev.upCost : 0;
+    let work = '', cls = 'pop-ks', calc = '';
+    if (s.line === 1) {
+      work = `<p class="label">The problem</p><p class="pop-big">W = <b>${W}</b></p>${sum(items.map(it => [`item ${it.label}: ${it.w}kg`, money(it.p)]))}<p class="pop-note">The items stay in this order.</p>`;
+      calc = `W = ${W} · ${items.length} items, in the given order`;
+    } else if (s.line === 2) {
+      work = `<p class="label">Root</p><p class="pop-big">A = <b>{}</b></p><p class="pop-note">The problem might have no solution, so the root holds nothing yet.</p>${sum([], ['Upper_bound', '$0', 'c-green'])}`;
+      calc = 'A = {} · Upper_bound = $0';
+    } else if (s.line === 3 || s.line === 4) {
+      work = `<p class="label">Live nodes · highest <b class="c-blue">Bound</b></p><div class="scroll-x ks-wtree"><div class="bbtree ks kmini" id="wTree"></div></div>${sum(liveNow.map(x => [`Node ${x.name}`, x.B === null ? '{}' : `${num(x.B)} · ${num(x.C)}`, x.id === s.cur && s.line === 4 ? 'pick' : '']))}`;
+      calc = s.line === 4 && node.B !== null ? `explore Node ${node.name}: Bound = ${num(node.B)} is the highest` : 'explore = the live node with the highest Bound';
+    } else if (s.line === 5) {
+      work = `<p class="label">Feasible solution</p><p class="pop-big">Node ${node.name}: <b class="c-green">${money(node.B)}</b></p><div class="scroll-x ks-wtree"><div class="bbtree ks kmini" id="wTree"></div></div><p class="pop-note">Every item is decided. Live nodes with a higher Cost could still beat it.</p>`;
+      calc = `feasible: Node ${node.name} = ${money(node.B)}`;
+    } else if (s.line === 6 || s.line === 7) {
+      const it = items[node.level - 1], inn = node.choice === 'in';
+      work = `<p class="label c-pink">Branch</p><p class="pop-big">Node ${node.name}: ${inn ? '+' : '−'}item ${it.label}</p>${sum([
+        ['parent weight', `${parent.weight}kg`], [inn ? `item ${it.label}` : `item ${it.label} out`, inn ? `${it.w}kg` : '0']], ['= Σw', `${node.weight}kg`])}
+        ${sum([['parent profit', money(parent.profit)], [inn ? `item ${it.label}` : `item ${it.label} out`, inn ? money(it.p) : '$0']], ['= profit', money(node.profit)])}`;
+      calc = `Σw = ${parent.weight}${inn ? ` + ${it.w}` : ''} = <b class="ans">${node.weight}</b> · profit = ${parent.profit}${inn ? ` + ${it.p}` : ''} = <b class="ans">${node.profit}</b>`;
+    } else if (s.line === 8) {
+      const over = node.weight > W;
+      work = `<p class="label">Fits in W?</p><p class="pop-big">${node.weight} ${over ? '&gt;' : '≤'} ${W} <b class="${over ? 'c-red' : 'c-green'}">${over ? '✗' : '✓'}</b></p><p class="pop-note">${over ? 'It overloads the knapsack: infeasible. Prune it without a Bound or Cost.' : 'It fits, so compute its Bound and Cost.'}</p>`;
+      calc = `Σw = ${node.weight} ${over ? '>' : '≤'} W = ${W}${over ? ' ✗ prune' : ' ✓'}`;
+    } else if (s.line === 9) {
+      const rows = [['items in', money(node.profit)], ...fill.taken.map(i => [`item ${items[i].label} (whole)`, money(items[i].p), 'c-blue'])];
+      work = `<p class="label c-blue">Bound</p><p class="pop-big">Bound<sub>${node.name}</sub>: <b class="c-blue">${num(node.B)}</b></p>${sum(rows, ['= Bound', num(node.B), 'c-blue'])}
+        <p class="pop-note">${fill.cut !== null ? `Item ${items[fill.cut].label} would overload the bag, so the fill stops there.` : 'Every remaining item fit.'}</p>`;
+      calc = `Bound = ${[node.profit, ...fill.taken.map(i => items[i].p)].join(' + ')} = <b class="ans c-blue">${num(node.B)}</b>`;
+    } else if (s.line === 10) {
+      const it = fill.cut !== null ? items[fill.cut] : null;
+      work = `<p class="label c-purple">Cost</p><p class="pop-big">Cost<sub>${node.name}</sub>: <b class="c-purple">${num(node.C)}</b></p>${sum(it
+        ? [['Bound', num(node.B), 'c-blue'], [`(${W} − ${fill.w}) · ${it.p}/${it.w}`, num(fill.frac), 'c-purple']]
+        : [['Bound', num(node.B), 'c-blue'], ['no item cut', '0']], ['= Cost', num(node.C), 'c-purple'])}
+        <p class="pop-note">${it ? `Only ${fill.fracW}kg of item ${it.label} still fits, so only that fraction counts.` : 'Nothing is cut, so Cost = Bound.'}</p>`;
+      calc = it ? `Cost = ${num(node.B)} + (${W} − ${fill.w}) · ${it.p}/${it.w} = <b class="ans c-purple">${num(node.C)}</b>` : `Cost = Bound = <b class="ans c-purple">${num(node.C)}</b>`;
+    } else if (s.line === 11) {
+      work = `<p class="label c-green">Tree upper bounds</p>${sum([['Upper_bound', `${money(oldUB)} → <b>${money(s.best)}</b>`, s.best > oldUB ? 'c-green' : ''], ['Upper_cost', `${money(oldUC)} → <b>${money(s.upCost)}</b>`, s.upCost > oldUC ? 'c-purple' : '']])}
+        <p class="pop-note">${s.best > oldUB ? `Node ${node.name}'s Bound is a real packing, better than any so far.` : 'Nothing beats the old values.'}</p>`;
+      calc = `Upper_bound = max(${num(oldUB)}, ${num(node.B)}) = <b class="ans c-green">${num(s.best)}</b> · Upper_cost = max(${num(oldUC)}, ${num(node.C)}) = <b class="ans c-purple">${num(s.upCost)}</b>`;
+    } else if (s.line === 12 && rule) {
+      work = `<p class="label">Rules table</p><p class="pop-big">N<sub>i</sub> = ${rule.hi.name}, N<sub>j</sub> = ${rule.lo.name}</p>${rulesTable(rule.keep ? 1 : 0, rule.hi.name, rule.lo.name, true)}
+        <p class="pop-note">Explore <b>${rule.hi.name}</b>, ${rule.keep ? `keep <b>${rule.lo.name}</b> alive` : `prune <b>${rule.lo.name}</b>`}.</p>`;
+      cls = 'pop-ks pop-rules-ks';
+      calc = `Bound ${rule.hi.name} ${num(rule.hi.B)} ${rule.hi.B > rule.lo.B ? '>' : '='} ${num(rule.lo.B)} · Cost ${rule.hi.name} ${num(rule.hi.C)} ${rule.keep ? '<' : '≥'} ${num(rule.lo.C)} → explore ${rule.hi.name}, ${rule.keep ? `keep ${rule.lo.name}` : `✗ ${rule.lo.name}`}`;
+    } else if (s.line === 12) {
+      work = `<p class="label">One child</p><p class="pop-note">The other child is infeasible, so this one stays live with nothing to compare.</p>`;
+      calc = 'one feasible child: it stays live';
+    } else if (s.line === 13) {
+      const gone = s.nodes.filter(x => x.status === 'pruned' && !prev?.nodes.find(y => y.id === x.id && y.status === 'pruned'));
+      work = `<p class="label c-red">Prune · Upper_bound = <b class="c-green">${money(s.best)}</b></p><div class="scroll-x ks-wtree"><div class="bbtree ks kmini" id="wTree"></div></div>${gone.length ? sum(gone.map(x => [`✗ Node ${x.name}`, `Cost ${num(x.C)}`, 'c-red'])) : '<p class="pop-note">Every live node can still reach it. Nothing to prune.</p>'}`;
+      calc = gone.length ? `Cost < Upper_bound ${num(s.best)} → ✗ ${gone.map(x => x.name).join(', ')}` : `every live Cost ≥ ${num(s.best)}: nothing to prune`;
+    }
+    pop.className = done ? 'inf-pop' : 'inf-pop show ' + cls;
+    pop.innerHTML = work;
+    if ($('wTree')) { drawTree($('wTree'), s, 'mini'); if (s.line === 13) markRound(); }
+    $('mxB').innerHTML = `<span class="fx-line">${calc}</span>`;
+    $('mxB').querySelectorAll('.ans').forEach(e => e.classList.add('wipe')); // one answer per step: it fades in left to right
+
+    // side panel: upper bounds, live nodes, rules table, tree and why
+    $('ubRow').innerHTML = `<span class="ub c-green"><small>Tree Upper_bound</small><b>${money(s.best)}</b></span><span class="ub c-purple"><small>Upper_cost</small><b>${money(s.upCost)}</b></span>`;
+    $('liveList').innerHTML = liveNow.length ? liveNow.map((x, i) => `<li class="${i === 0 ? 'top' : ''}"><b>Node ${x.name}</b><span>${x.B === null ? '{}' : `Bound ${num(x.B)} · Cost ${num(x.C)}`}</span></li>`).join('') : '<li class="none">none</li>';
+    $('rulesSide').innerHTML = rulesTable(s.line === 12 && rule ? (rule.keep ? 1 : 0) : -1);
+    drawTree($('tree'), s);
+    // the side tree is wider than its column: keep the node being worked on in view
+    const tw = $('tree').parentElement, hot = $('tree').querySelector('.bnode.focus') || $('tree').querySelector('.bnode.current');
+    if (hot && tw.scrollWidth > tw.clientWidth) tw.scrollTo({ left: hot.offsetLeft - tw.clientWidth / 2, behavior: 'smooth' });
+    $('why').innerHTML = [...s.nodes].map(x => `<li class="st-${x.status}${s.cur === x.id || s.focus === x.id ? ' on' : ''}">
+      <p><b>Node ${x.name}</b><span>${x.B === null ? (x.id === 0 ? '{}' : '') : `${num(x.B)} · ${num(x.C)}`}</span><em>${STATUS[x.status]}</em></p>
+      <small>${x.why || (x.id === 0 ? 'The root: nothing chosen yet.' : x.status === 'new' ? 'Computing it now.' : x.status === 'alive' ? 'Live, waiting for its turn.' : '')}</small></li>`).join('');
+  },
+});
+</script>
+</body>
+</html>
