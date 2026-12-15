@@ -1,7 +1,13 @@
 # Branch and Bound Visualizations
 
 Step-by-step visualizations of two branch and bound problems: **0/1 Knapsack** and the **Traveling Salesperson Problem (TSP)**. Each step explains what to do next in plain English, and colors match between the step list and the picture.
+<img width="1200" height="573" alt="Screenshot 2026-12-15 at 2 40 49 PM" src="https://github.com/user-attachments/assets/67aa90cb-545d-4742-aaa1-bb078abce82b" />
 
+### Knapsack I/O
+<img width="1483" height="811" alt="Screenshot 2026-12-15 at 2 42 41 PM" src="https://github.com/user-attachments/assets/d49d2125-5053-4cc5-a035-f5c75fdf7afb" />
+
+### Traveling Salesperson (TSP)
+<img width="1485" height="824" alt="Screenshot 2026-12-15 at 2 44 59 PM" src="https://github.com/user-attachments/assets/1c7a9ee4-d38f-4610-9181-146cb6c4f58a" />
 ## Pages
 
 - **Home (`index.html`):** a card for each problem, plus a dark and light mode toggle.
