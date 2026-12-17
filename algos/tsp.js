@@ -219,7 +219,7 @@ ALGOS.tsp = (() => {
         const R = rr.sum + cc.sum, Bval = cost + node.B + R;
         child.R = cc.M; child.cost = cost; child.r = R;
         work[child.k] = { M: cc.M, rowMins: rr.mins, colMins: cc.mins, fresh, band: [i, j], cost, Bp: node.B, rows: rr.sum, cols: cc.sum, stages: [
-          { c: 'pink', title: `Parent: Matrix ${VN(node)} k=${node.k}`, v: { M: node.R, pick: [i, j] }, note: `cost = R[${V(i)}][${V(j)}] = ${show(cost)}<span class="wd-bp">B(parent) = B${VN(node)} (k=${node.k}) = ${node.B}</span>` },
+          { c: 'pink', title: `Parent: Matrix ${VN(node)} k=${node.k}`, v: { M: node.R, pick: [i, j] }, note: `cost<sub>parent</sub> = R[${V(i)}][${V(j)}] = ${show(cost)}` },
           { c: 'ink', title: 'Set ∞', v: { M, fresh, rows: [i], cols: [j] }, note: `Row ${V(i)}, column ${V(j)}, [${V(j)}][V0] = ∞` },
           { c: 'blue', title: 'Reduce rows', v: { M, rowMins: rr.mins }, note: `Row mins: ${minsText(rr.mins, rr.sum)}` },
           { c: 'green', title: 'Reduce columns', v: { M: rr.M, colMins: cc.mins }, note: `Column mins: ${minsText(cc.mins, cc.sum)}` },

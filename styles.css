@@ -349,7 +349,7 @@ em[class^="c-"] { font-style: normal; font-weight: 700; color: var(--c); }
 .wcard[data-k]:hover { background: var(--card-2); }
 .w-open { margin: 7px 0 0; text-align: center; font: 600 9.5px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .wcard[data-k]:hover .w-open { color: var(--text); }
-.wd { width: min(1080px, 94vw); max-height: 90vh; padding: 18px 20px 20px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card); color: var(--text); }
+.wd { width: min(1320px, 94vw); max-height: 90vh; padding: 18px 20px 20px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card); color: var(--text); }
 .wd::backdrop { background: rgba(0,0,0,.62); backdrop-filter: blur(2px); }
 .wd-head { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 16px; }
 .wd-head h2 { margin: 3px 0 2px; font: 300 30px/1.1 var(--serif); letter-spacing: -.02em; }
@@ -606,7 +606,6 @@ em[class^="c-"] { font-style: normal; font-weight: 700; color: var(--c); }
 /* diagonal: always ∞, always grayed like already-∞ cells */
 .mx td.diag { background: color-mix(in srgb, var(--text) 80%, var(--card)); color: var(--bg); border-color: transparent; }
 /* dialog: the parent's bound under its matrix */
-.wd-note .wd-bp { display: block; margin-top: 4px; color: var(--purple); }
 /* copy pair: Parent / New child tags under each matrix */
 .mv-name i.mv-tag { display: inline-block; margin-right: 6px; padding: 3px 7px; border-radius: 4px; vertical-align: 2px; font: normal 700 9.5px/1.2 var(--sans); letter-spacing: .12em; text-transform: uppercase; }
 .mv-tag.parent, .mv-tag.given { background: var(--text); color: var(--bg); }
@@ -1013,10 +1012,10 @@ em[class^="c-"] { font-style: normal; font-weight: 700; color: var(--c); }
 .ask .ask-defs > b.c-purple, .ask .ask-defs > b.c-pink { color: var(--c); }
 .ask .ask-defs span b { font-size: inherit; letter-spacing: 0; text-transform: none; display: inline; margin: 0; }
 @media (min-width: 961px) { .now-body { height: 188px; } }
-/* light mode: more contrast, about 2% warmer paper (was 5%, made 3% cooler) */
+/* light mode: #fffffd paper. Cards share it (nothing whiter to lift them), so their hairlines are a little darker */
 :root[data-theme="light"] {
-  --bg: #f8f6f1; --card: #fdfcf8; --card-2: #f2f0e9; --raised: #e7e4db;
-  --line: rgba(54,48,37,.17); --line-2: rgba(54,48,37,.54); /* box outlines: higher contrast */
+  --bg: #fffffd; --card: #fffffd; --card-2: #f2f0e9; --raised: #e7e4db;
+  --line: rgba(54,48,37,.21); --line-2: rgba(54,48,37,.54); /* box outlines: higher contrast */
   --text: #211f1b; --muted: #5a5750; --dim: #88847b;
 }
 :root[data-theme="light"] .mx td { border-color: rgba(54,48,37,.30); }
@@ -1396,7 +1395,7 @@ h1 { font-size: 42px; }
 .own-slot { width: 150px; height: 112px; display: grid; place-items: center; border: 1.5px dashed var(--line-2); border-radius: 8px; color: var(--muted); font: 600 12px/1.4 var(--sans); text-align: center; }
 .own-edit { display: block; margin: 6px auto 0; padding: 2px 10px; border: 1px solid var(--line-2); border-radius: 5px; background: none; color: var(--muted); font: 600 11px var(--sans); cursor: pointer; }
 .own-edit:hover { color: var(--text); border-color: var(--text); }
-.mx-card.own-entry .inf-pop, .mx-card.own-entry .mx-id { visibility: hidden !important; }
+.mx-card.own-entry .inf-pop, .mx-card.own-entry .mx-id { visibility: hidden !important; transition: none; } /* a running fade outranks !important: without this the side box (already the new run's plan) lingers .2s over the entry panel */
 .card.now.own-hide { visibility: hidden; }
 .mx.own td:not(:has(input)) { pointer-events: none; user-select: none; } /* the ∞ diagonal is fixed */
 /* Your own: the Problem card stays the same height in every state (Edit sits beside the Matrix C title, the empty slot is matrix-sized) */
@@ -1476,6 +1475,7 @@ h1 { font-size: 42px; }
 .right-work > .sec-head { position: sticky; top: 0; z-index: 2; margin: 0 -14px 8px; padding: 12px 14px 8px; background: var(--card); }
 /* the per-city node counter (V3₂): smaller than a normal subscript */
 sub.occ { font-size: .62em; }
+.mx-r sub.occ { line-height: 0; } /* the R label keeps one height with or without a subscript */
 /* longer node names (V2₂ (k=4)): the "You're in" line wraps instead of spilling out, and no box text overflows */
 .mx-id-in { flex-wrap: wrap; white-space: normal; row-gap: 0; }
 .mx-id-in .mx-id-name { white-space: nowrap; }
@@ -1729,3 +1729,26 @@ sub.occ { font-size: .62em; }
 .cx-sub-steps li { grid-template-columns: 48px minmax(0, 1fr); gap: 6px; padding: 3px 6px; }
 .cx-sub-steps li span { text-transform: none; font-size: 11.5px; letter-spacing: .02em; }
 .cx-sub-steps code { font-size: 12.5px; line-height: 1.45; }
+
+/* Interview quiz: the button sits at the bottom of the Pseudocode tab; the dialog keeps one size so nothing moves */
+.quiz-open { width: 100%; margin-top: 14px; }
+.quiz-open[hidden] { display: none; } /* .tbtn's display: flex would beat the hidden attribute */
+.quiz-dlg { width: min(820px, 94vw); height: fit-content; }
+.quiz-lang button { padding: 6px 12px; }
+.quiz-at { margin: 0 0 6px; font: 600 11px/1.2 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.quiz-code { margin: 0 0 14px; padding: 10px 14px; background: var(--card-2); border: 1px solid var(--line); border-radius: 6px; font: 12.5px/1.6 var(--mono); white-space: pre; overflow-x: auto; }
+.quiz-code b { display: inline-block; min-width: 2.2em; margin-right: 10px; text-align: right; font-weight: 400; color: var(--dim); user-select: none; }
+.quiz-n { font: 600 12px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.quiz-body { padding: 20px 24px; overflow-y: auto; }
+.quiz-tag { display: inline-block; margin: 0 0 10px; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 4px; font: 600 10px/1.2 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.quiz-q { margin: 0 0 16px; font: 600 17px/1.45 var(--sans); color: var(--text); }
+.quiz-a { border-top: 1px solid var(--line); padding-top: 14px; font: 14px/1.6 var(--sans); color: var(--text); }
+.quiz-a p { margin: 0 0 10px; }
+.quiz-a pre { margin: 10px 0; padding: 12px 14px; background: var(--card-2); border: 1px solid var(--line); border-radius: 6px; font: 12.5px/1.55 var(--mono); white-space: pre; overflow-x: auto; }
+.quiz-q code, .quiz-a code { font: .9em var(--mono); }
+.quiz-nav { display: flex; justify-content: space-between; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.quiz-nav .tbtn { min-width: 110px; }
+/* Every step: the parent's bound on its part of the tree */
+.wd-steps .bound-tree { margin: 12px 0 0; zoom: 1.3; }
+.wd-steps .bbtree.mini .bnode { width: 56px; margin-left: -28px; height: 31px; } /* room for V1₁ k=1 on one line */
+.wd-note sub, .bsum sub { line-height: 0; }

@@ -7,13 +7,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,400&family=Inter:wght@400..700&display=swap" rel="stylesheet">
-<script src="theme.js?v=1797271634"></script>
-<link rel="stylesheet" href="styles.css?v=1797271634">
+<script src="theme.js?v=1797529506"></script>
+<link rel="stylesheet" href="styles.css?v=1797529506">
 </head>
 <body>
-<script src="code.js?v=1797271634"></script>
-<script src="player.js?v=1797271634"></script>
-<script src="algos/tsp.js?v=1797271634"></script>
+<script src="code.js?v=1797529506"></script>
+<script src="quiz.js?v=1797529506"></script>
+<script src="player.js?v=1797529506"></script>
+<script src="algos/tsp.js?v=1797529506"></script>
 <script>
 const { PSEUDO, buildSteps, show } = ALGOS.tsp;
 const V = i => `V${i}`;
@@ -382,7 +383,7 @@ const minsTerm = w => `(<em class="c-blue">${w.rows}</em> + <em class="c-green">
 // the same B as a column sum, for narrow cards
 function bSum(x, w) {
   const row = (op, v, label, c = 'ink') => `<span class="bs-row c-${c}"><i>${op}</i><b>${v}</b><small>${label}</small></span>`;
-  return `<div class="bsum"><p class="bs-h">B(${NV(x)}, k=${x.k})</p>${row('', w.Bp, 'B(parent)')}${row('+', show(w.cost), costLabel(x), 'pink')}${row('+', minsTerm(w), 'r: row + column mins')}${row('=', x.B, 'bound', 'purple')}</div>`;
+  return `<div class="bsum"><p class="bs-h">B(${NV(x)}, k=${x.k})</p>${row('', w.Bp, 'B<sub>parent</sub>')}${row('+', show(w.cost), 'cost<sub>parent</sub>', 'pink')}${row('+', minsTerm(w), 'r: row + column mins')}${row('=', x.B, 'bound', 'purple')}</div>`;
 }
 
 // just the level a node lives on: its parent on top, the parent's children (as of step s) below
@@ -447,8 +448,12 @@ function openWork(k) {
   $('wdTitle').innerHTML = `Matrix ${NV(x)} k=${k}`;
   $('wdPath').textContent = x.path.map(V).join(' → ');
   $('wdBase').innerHTML = `<p class="mx-title">Base C</p>${mxTable({ M: run.C, tight: true }, 'mx sm')}`;
-  $('wdSteps').innerHTML = w.stages.map((st, i) => `<li class="c-${st.c}">
-      <p class="wd-h"><i>${i + 1}</i>${st.title}</p>${mxTable(st.v, 'mx sm')}${i === w.stages.length - 1 ? bSum(x, w) : `<p class="wd-note">${st.note}</p>`}</li>`).join('');
+  // step 1: the parent's bound, on just its part of the tree (⋮ above when the tree continues up), this node under it with B=?
+  const p = x.parent == null ? null : run.nodes[x.parent], only = [];
+  if (p) { only[p.k] = { ...p, status: 'explored' }; only[k] = { ...x, B: null, status: 'new' }; }
+  const stages = p ? [{ c: 'purple', title: 'Parent bound', tree: levelTree({ nodes: only }, x), note: `B<sub>parent</sub> = ${p.B}` }, ...w.stages] : w.stages;
+  $('wdSteps').innerHTML = stages.map((st, i) => `<li class="c-${st.c}">
+      <p class="wd-h"><i>${i + 1}</i><span>${st.title}</span></p>${st.tree ?? mxTable(st.v, 'mx sm')}${i === stages.length - 1 ? bSum(x, w) : `<p class="wd-note">${st.note}</p>`}</li>`).join('');
   $('workDialog').showModal();
 }
 
@@ -550,6 +555,7 @@ startPlayer({
   pseudo: PSEUDO,
   code: LISTINGS.tsp,
   stackLabel: 'Live nodes (lowest bound first)',
+  quiz: QUIZ.tsp,
   examples: EXAMPLES,
   hideList: true,
   build(C) { const r = buildSteps(C); r.layout = layout(r.n); return r; },
@@ -653,10 +659,15 @@ startPlayer({
         <p class="fx-say">No parent, so cost = 0 and B<sub>parent</sub> = 0.</p>
       </section>
       <section class="fx">
-        <p class="fx-title">Explore and stop</p>
-        <p class="fx-main">Next: the live node with the lowest <em class="c-purple">bound</em></p>
-        <p class="fx-main">Stop: once the lowest live <em class="c-purple">bound</em> > the best tour</p>
-        <p class="fx-say">Ties go to the smaller k. At a leaf (every city visited), the bound is the real tour cost.</p>
+        <p class="fx-title">When to explore, branch, prune or stop</p>
+        <dl class="fx-terms">
+          <dt>Explore</dt><dd>the live node with the lowest <em class="c-purple">B</em>. Ties go to the smaller k.</dd>
+          <dt>Branch</dt><dd>its path is missing a city: make one child per unvisited city. Each child gets its <em class="c-purple">B</em> and goes live.</dd>
+          <dt>New best</dt><dd>its path has every city: <em class="c-purple">B</em> is a real tour cost, so best = <em class="c-purple">B</em>. A tie is another best tour.</dd>
+          <dt>Keep</dt><dd><em class="c-purple">B</em> ≤ best. A tie stays live: it can still give another best tour.</dd>
+          <dt>Prune</dt><dd>the lowest live <em class="c-purple">B</em> > best. Every other live node is at least that big, so all of them are pruned at once.</dd>
+          <dt>Stop</dt><dd>right after that prune, or when no live node is left. The best tour is the answer.</dd>
+        </dl>
       </section>
       <section class="fx">
         <p class="fx-title">∞ rules, child V<sub>i</sub> of parent V<sub>j</sub></p>
@@ -842,7 +853,7 @@ startPlayer({
     // the matrix's name stays under it: Given for C, Parent on the cost step, otherwise Current matrix
     const tag = mk === 'C' ? ['Given', 'given'] : s.line === 9 ? ['Parent', 'parent'] : ['Current matrix', 'child'];
     $('mxUnder').innerHTML = `<i class="mv-tag ${tag[1]}">${tag[0]}</i> <span class="mv-nm">${headOf(mk)}</span>`;
-    $('mxR').textContent = rOf(mk);
+    $('mxR').innerHTML = rOf(mk); // R(V1₁, k=1): the node name carries a <sub>
     // the parent matrix (Branch step): a subtle zoom with a small bounce on its label and table
     const mt = $('matrix').querySelector('table');
     [$('mxUnder'), mt].forEach(e => e && e.classList.remove('pzoom'));
@@ -1073,7 +1084,7 @@ startPlayer({
     }
     pop.className = popCls ? 'inf-pop show ' + popCls : 'inf-pop';
     // the cost cell in the parent's matrix: its border traces itself in, like the new tree node
-    if (v.stage === 'cost' && prev?.view.stage !== 'cost') { const td = $('mxWrap').querySelector('td.pick'); if (td) traceBox(td, -1, true); }
+    if (v.stage === 'cost' && prev?.view.stage !== 'cost') { const td = $('mxWrap').querySelector('td.pick'); if (td) traceBox(td, -1, true, 2); }
     if (popCls === 'pop-tree' && v.stage === 'tree' && prev?.view.stage !== 'tree') { const nd = $('miniTree').querySelector('.bnode.upd'); if (nd) traceBox(nd); }
 
     // every node's matrix, in k order; slots are fixed from the start. Click a card for its operations.

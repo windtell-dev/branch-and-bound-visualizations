@@ -7,13 +7,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,400&family=Inter:wght@400..700&display=swap" rel="stylesheet">
-<script src="theme.js?v=1797271634"></script>
-<link rel="stylesheet" href="styles.css?v=1797271634">
+<script src="theme.js?v=1797529506"></script>
+<link rel="stylesheet" href="styles.css?v=1797529506">
 </head>
 <body>
-<script src="code.js?v=1797271634"></script>
-<script src="player.js?v=1797271634"></script>
-<script src="algos/knapsack.js?v=1797271634"></script>
+<script src="code.js?v=1797529506"></script>
+<script src="quiz.js?v=1797529506"></script>
+<script src="player.js?v=1797529506"></script>
+<script src="algos/knapsack.js?v=1797529506"></script>
 <script>
 const { PSEUDO, buildSteps, num } = ALGOS.knapsack;
 const money = x => '$' + num(x);
@@ -251,6 +252,7 @@ startPlayer({
   pseudo: PSEUDO,
   code: LISTINGS.knapsack,
   stackLabel: 'Live nodes (highest Bound first)',
+  quiz: QUIZ.knapsack,
   examples: EXAMPLES,
   hideList: true,
   build(data) { const r = buildSteps(data); r.layout = layout(r); return r; },
@@ -378,6 +380,19 @@ startPlayer({
         <p class="fx-main"><em class="c-green">Upper_bound</em> = the highest Bound so far (a real packing)</p>
         <p class="fx-main">Upper_cost = the highest Cost so far</p>
         <p class="fx-say">A node whose Cost can't beat Upper_bound is pruned. Over W: infeasible, pruned with no Bound or Cost.</p>
+      </section>
+      <section class="fx">
+        <p class="fx-title">When to explore, branch, prune or stop</p>
+        <dl class="fx-terms">
+          <dt>Explore</dt><dd>the live node with the highest <em class="c-blue">Bound</em>. Ties go to the higher <em class="c-purple">Cost</em>.</dd>
+          <dt>Feasible</dt><dd>every item is decided: its <em class="c-blue">Bound</em> is a real packing. Nothing to branch.</dd>
+          <dt>Branch</dt><dd>include or exclude the next item: two children.</dd>
+          <dt>Infeasible</dt><dd>a child over W. Pruned right away, with no Bound or Cost.</dd>
+          <dt>Update</dt><dd><em class="c-green">Upper_bound</em> = the highest Bound so far, Upper_cost = the highest Cost so far.</dd>
+          <dt>Keep alive</dt><dd>the sibling with the lower Bound but the higher <em class="c-purple">Cost</em> (rules table).</dd>
+          <dt>Prune</dt><dd>the sibling with the lower Bound and a lower or equal <em class="c-purple">Cost</em>. Also any live node whose <em class="c-purple">Cost</em> can't beat <em class="c-green">Upper_bound</em>, and an older feasible solution worth less than it.</dd>
+          <dt>Stop</dt><dd>no live node is left. <em class="c-green">Upper_bound</em> is the answer.</dd>
+        </dl>
       </section>
     </div>
     <div class="fx-work">

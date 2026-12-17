@@ -38,6 +38,7 @@ function startPlayer(config) {
         <div class="chips" id="vars"></div>
         <p class="label">${cfg.stackLabel || 'Call stack'}</p>
         <ul class="stack" id="stack"></ul>
+        ${cfg.quiz ? '<button type="button" class="tbtn quiz-open" id="quizOpen">Interview quiz</button>' : ''}
       </div>
     </div>
     <div class="pane" id="paneList" hidden><ol class="rows" id="rows"></ol></div>
@@ -133,10 +134,12 @@ function startPlayer(config) {
   $('tabCx').onclick = () => setView('cx');
   $('tabViz').onclick = () => setView('viz');
   $('tabList').onclick = () => setView('list');
+  if (cfg.quiz) $('quizOpen').onclick = openQuiz;
   if (cfg.formulas) setView('form'); // Formulas is the first sub-tab, so it opens first
   $('rows').onclick = e => { const b = e.target.closest('button'); if (b) { stop(); go(+b.dataset.i); } };
   $('examples').onclick = e => { const b = e.target.closest('button'); if (b) load(+b.dataset.i); };
   document.addEventListener('keydown', e => {
+    if ($('quizDlg')?.open) return; // the quiz's arrows move between questions, not steps
     if (['INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'range') return;
     if (e.key === 'ArrowRight') { e.preventDefault(); $('next').click(); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); }
@@ -271,6 +274,73 @@ function markSource(line) {
   if (src.length) keepVisible(src[0], $('src'));
 }
 
+// Interview quiz (Pseudocode tab): the general questions, then the chosen language's. Each one shows the line it asks about.
+// The box is sized to the longest question + answer in every language, so Back / Show answer / Next never move.
+let quizAt = 0, quizLang = 'cpp';
+const quizList = () => [...cfg.quiz.general, ...cfg.quiz[quizLang]];
+// ref: pseudocode line number(s), or text that finds the line(s) in this language's listing (same numbers as the Code tab)
+function quizRef(x) {
+  if (x.ref == null) return '';
+  const refs = [].concat(x.ref), pseudo = typeof refs[0] === 'number';
+  const lines = pseudo ? cfg.pseudo : cfg.code[quizLang].replace(/^\n/, '').split('\n').map(l => l.slice(l.indexOf('|') + 1));
+  const nums = pseudo ? refs : refs.map(s => lines.findIndex(l => l.includes(s)) + 1);
+  const span = nums.length > 1 && nums.every((n, k) => !k || n === nums[k - 1] + 1) ? `${nums[0]}–${nums[nums.length - 1]}` : nums.join(', ');
+  const name = pseudo ? 'Pseudocode' : LANGS.find(([id]) => id === quizLang)[1];
+  const cut = Math.min(...nums.map(n => lines[n - 1].search(/\S/))); // keep the lines' indents relative to each other
+  return `<p class="quiz-at">${name} ${nums.length > 1 ? 'lines' : 'line'} ${span}</p>
+    <pre class="quiz-code">${nums.map(n => `<b>${n}</b>${esc(lines[n - 1].slice(cut))}`).join('\n')}</pre>`;
+}
+function openQuiz() {
+  let d = $('quizDlg');
+  if (!d) {
+    d = document.createElement('dialog'); d.id = 'quizDlg'; d.className = 'tree-dlg quiz-dlg';
+    d.innerHTML = `<div class="dlg-head"><p class="title">Interview quiz</p>
+        <div class="seg quiz-lang" id="quizLangs" role="group" aria-label="Language for the code questions">${LANGS.map(([id, name]) => `<button type="button" data-lang="${id}">${name}</button>`).join('')}</div>
+        <span class="quiz-n" id="quizN"></span><button type="button" class="dlg-x" aria-label="Close">✕</button></div>
+      <div class="quiz-body" id="quizBody"><p class="quiz-tag" id="quizTag"></p><div id="quizRef"></div><p class="quiz-q" id="quizQ"></p><div class="quiz-a" id="quizA" hidden></div></div>
+      <div class="quiz-nav"><button type="button" class="tbtn" id="quizBack">Back</button><button type="button" class="tbtn primary" id="quizShow"></button><button type="button" class="tbtn" id="quizNext">Next</button></div>`;
+    document.body.append(d);
+    d.querySelector('.dlg-x').onclick = () => d.close();
+    d.onclick = e => { if (e.target === d) d.close(); };
+    // switching language jumps to that language's first code question
+    $('quizLangs').onclick = e => { const b = e.target.closest('button'); if (b) { quizLang = b.dataset.lang; showQuiz(cfg.quiz.general.length); } };
+    $('quizBack').onclick = () => showQuiz(quizAt - 1);
+    $('quizNext').onclick = () => showQuiz(quizAt + 1);
+    $('quizShow').onclick = () => showQuiz(quizAt, $('quizA').hidden);
+    d.onkeydown = e => {
+      if (e.key === 'ArrowRight') { e.preventDefault(); $('quizNext').click(); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); $('quizBack').click(); }
+    };
+  }
+  quizLang = savedLanguage(); // starts in the language last picked in the Code tab
+  d.showModal();
+  fitQuiz();
+}
+function showQuiz(i, open = false) {
+  const list = quizList();
+  quizAt = Math.max(0, Math.min(list.length - 1, i));
+  const x = list[quizAt];
+  document.querySelectorAll('#quizLangs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === quizLang));
+  $('quizN').textContent = `${quizAt + 1} / ${list.length}`;
+  $('quizTag').textContent = x.tag || 'Code'; // the line label under it names the language
+  $('quizRef').innerHTML = quizRef(x);
+  $('quizQ').innerHTML = esc(x.q); // questions are plain text: List<Integer> must show as written
+  $('quizA').innerHTML = x.a; // answers are our own HTML
+  $('quizA').hidden = !open;
+  $('quizShow').textContent = open ? 'Hide answer' : 'Show answer';
+  $('quizBack').disabled = quizAt === 0;
+  $('quizNext').disabled = quizAt === list.length - 1;
+}
+function fitQuiz() {
+  const body = $('quizBody'), keep = quizAt, lang = quizLang, open = !$('quizA').hidden;
+  body.style.height = '';
+  let h = 0;
+  LANGS.forEach(([id]) => { quizLang = id; quizList().forEach((_, i) => { showQuiz(i, true); h = Math.max(h, body.scrollHeight); }); });
+  body.style.height = Math.ceil(Math.min(h, innerHeight * .7)) + 'px'; // ponytail: an answer taller than the window scrolls inside the box
+  quizLang = lang; showQuiz(keep, open);
+}
+addEventListener('resize', () => $('quizDlg')?.open && fitQuiz());
+
 function go(i) { at = Math.max(0, Math.min(run.steps.length - 1, i)); render(); }
 function setPlay(playing) {
   $('play').innerHTML = playing
@@ -295,6 +365,7 @@ function setView(v) {
   $('tabList').setAttribute('aria-pressed', v === 'list');
   $('tabViz').setAttribute('aria-pressed', v === 'viz');
   $('paneCode').hidden = !['code', 'src'].includes(v);
+  if (cfg.quiz) $('quizOpen').hidden = v !== 'code'; // the quiz lives under Pseudocode only
   $('code').hidden = v !== 'code';
   $('srcView').hidden = v !== 'src';
   $('paneList').hidden = v !== 'list';
@@ -311,8 +382,8 @@ function markNow(recipe, line) {
 }
 
 // a red outline that draws itself around el, counterclockwise, then fades
-// keep: the line stays as the element's outline instead of fading
-function traceBox(el, pad = 3, keep = false) {
+// keep: the line stays as the element's outline instead of fading; speed 2 = twice as fast
+function traceBox(el, pad = 3, keep = false, speed = 1) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   el.querySelector('.trace')?.remove();
   const w = el.offsetWidth + 2 * pad, h = el.offsetHeight + 2 * pad, r = (parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0) + pad;
@@ -320,6 +391,6 @@ function traceBox(el, pad = 3, keep = false) {
   el.insertAdjacentHTML('beforeend', `<svg class="trace" aria-hidden="true" style="left:${-pad - 1}px;top:${-pad - 1}px;width:${w}px;height:${h}px"><rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="${r}" stroke-dasharray="${p} ${p}"/></svg>`);
   const svg = el.lastElementChild;
   // a negative offset grows the line backward from the path's start: down the left side first
-  svg.firstElementChild.animate([{ strokeDashoffset: -p }, { strokeDashoffset: 0 }], { duration: keep ? 1100 : 900, delay: keep ? 300 : 0, easing: 'ease-in-out', fill: 'both' });
+  svg.firstElementChild.animate([{ strokeDashoffset: -p }, { strokeDashoffset: 0 }], { duration: (keep ? 1100 : 900) / speed, delay: (keep ? 300 : 0) / speed, easing: 'ease-in-out', fill: 'both' });
   if (!keep) svg.animate([{ opacity: 1 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: 1500, fill: 'forwards' }).onfinish = () => svg.remove();
 }
